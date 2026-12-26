@@ -1,8 +1,10 @@
 # Smallharbor Analytics
 
-First-party analytics for React Native / Expo apps.
+First-party analytics for React Native / Expo apps and native iOS / Android apps. All clients speak the same ingest API, so one dashboard shows every app.
 
 - `sdk/` — `@smallharbor/analytics` (npm). Anonymous user ID, sessions, screens, custom events, offline queue.
+- `ios/` + root `Package.swift` — Swift package `SmallharborAnalytics` (iOS 14+, macOS 11+, tvOS 14+), no dependencies.
+- `android/` — Kotlin library `app.smallharbor:analytics` (minSdk 26), no dependencies.
 - `supabase/` — Postgres schema + RLS + `ingest` Edge Function.
 - `dashboard/` — Vue 3 + Element Plus, served at https://smallharbor.app/dashboard.
 
@@ -29,6 +31,30 @@ First-party analytics for React Native / Expo apps.
 
 ## Using it
 Dashboard → New app → copy the generated snippet (contains the app key and endpoint) into the app.
+
+## Native iOS (Swift)
+Add the package (Xcode → Add Package Dependencies → this repo's URL, or `.package(url:..., from: "0.1.0")`), then:
+```swift
+import SmallharborAnalytics
+Analytics.configure(appKey: "shk_...", endpoint: "https://<ref>.supabase.co/functions/v1/ingest")
+Analytics.screen("paywall")                                  // or SwiftUI: PaywallView().trackScreen("paywall")
+Analytics.track("purchase_completed", ["plan": "annual"])
+Analytics.setUserProperties(["country": "MD"])
+```
+`debug` defaults to the `DEBUG` flag. Sessions, foreground/background and the final flush on backgrounding are automatic. Tests: `swift test` in the repo root.
+
+## Native Android (Kotlin)
+Publish to your local Maven once (`cd android && ./gradlew :analytics:publishToMavenLocal`), add `mavenLocal()` to the app's repositories, then:
+```kotlin
+implementation("app.smallharbor:analytics:0.1.0")
+// Application.onCreate()
+Analytics.configure(this, appKey = "shk_...", endpoint = "https://<ref>.supabase.co/functions/v1/ingest", autoTrackScreens = true)
+Analytics.screen("paywall")
+Analytics.track("purchase_completed", mapOf("plan" to "annual"))
+```
+`debug` defaults to whether the app is debuggable. Tests: `cd android && ./gradlew :analytics:testDebugUnitTest`.
+
+Both native clients keep the same behaviour as the JS SDK: persistent anonymous ID, offline queue (1000 events) with 30 s backoff on 5xx/network errors, a rejected batch (4xx) is dropped, `optOut()` / `optIn()` / `reset()` / `flush()` / `userId`.
 
 ## Notes
 - The app key is public (ships in the app bundle); it can only write events. Reads require your login (RLS).

@@ -1,8 +1,10 @@
-node_modules
-dist
-.env
-.env.*
 !.env.example
 .DS_Store
-supabase/.temp
+.build
+.env
+.env.*
+.swiftpm
+dist
+node_modules
 supabase/.branches
+supabase/.temp

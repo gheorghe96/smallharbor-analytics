@@ -1,0 +1,95 @@
+package app.smallharbor.analytics
+
+import android.app.Application
+import android.content.Context
+
+/**
+ * Smallharbor Analytics for native Android apps.
+ *
+ *     // Application.onCreate()
+ *     Analytics.configure(this, appKey = "shk_...", endpoint = "https://<project>.supabase.co/functions/v1/ingest")
+ *
+ *     Analytics.screen("onboarding_1")
+ *     Analytics.track("event_created", mapOf("sport" to "football", "players" to 10))
+ */
+object Analytics {
+    private val lock = Any()
+    private var engine: Engine? = null
+    private var started = false
+    private val pending = ArrayList<(Engine) -> Unit>()
+
+    /**
+     * Call once in `Application.onCreate()`.
+     *
+     * @param debug true tags this build's users/events "debug" (separate Debug view in the dashboard).
+     *   Defaults to whether the app is debuggable.
+     * @param autoTrackScreens record a screen view for every Activity that resumes (its class name).
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun configure(
+        context: Context,
+        appKey: String,
+        endpoint: String,
+        debug: Boolean? = null,
+        verbose: Boolean = false,
+        appVersion: String? = null,
+        flushIntervalSeconds: Long = 15,
+        batchSize: Int = 20,
+        autoTrackScreens: Boolean = false,
+        startOptedOut: Boolean = false,
+    ) {
+        val app = context.applicationContext
+        val config = EngineConfig(
+            appKey = appKey, endpoint = endpoint, debug = debug ?: isDebuggable(app), verbose = verbose,
+            flushIntervalMs = flushIntervalSeconds * 1000, batchSize = batchSize.coerceIn(1, Engine.MAX_BATCH),
+            appVersion = appVersion, startOptedOut = startOptedOut,
+        )
+        val e = Engine(config, SharedPreferencesStorage(app), HttpTransport(), ThreadScheduler(), device = deviceInfo(app))
+        val replay: List<(Engine) -> Unit>
+        synchronized(lock) {
+            if (started) return
+            started = true
+            engine = e
+            replay = ArrayList(pending); pending.clear()
+        }
+        e.start(replay.map { op -> { op(e) } })
+        (app as? Application)?.registerActivityLifecycleCallbacks(LifecycleBinder(e, autoTrackScreens))
+    }
+
+    /** Track a custom event: `Analytics.track("purchase_completed", mapOf("plan" to "annual"))`. */
+    @JvmStatic @JvmOverloads
+    fun track(name: String, properties: Map<String, Any?>? = null) = run { it.track(name, properties) }
+
+    /** Track a screen view: `Analytics.screen("paywall")`. */
+    @JvmStatic @JvmOverloads
+    fun screen(name: String, properties: Map<String, Any?>? = null) = run { it.screen(name, properties) }
+
+    /** Attach properties to the user profile (merged and persisted). */
+    @JvmStatic
+    fun setUserProperties(properties: Map<String, Any?>) = run { it.setUserProperties(properties) }
+
+    /** Send queued events now. */
+    @JvmStatic fun flush() = run { it.flush() }
+
+    /** Stop collecting and delete queued events (consent screens, settings toggle). */
+    @JvmStatic fun optOut() = run { it.optOut() }
+    @JvmStatic fun optIn() = run { it.optIn() }
+
+    /** Forget this user and start fresh with a new anonymous ID. */
+    @JvmStatic fun reset() = run { it.reset() }
+
+    /** The anonymous user ID (null before `configure`). */
+    @JvmStatic
+    val userId: String?
+        get() = synchronized(lock) { engine }?.userId?.takeIf { it.isNotEmpty() }
+
+    private fun run(op: (Engine) -> Unit) {
+        val e: Engine?
+        synchronized(lock) {
+            e = engine
+            if (e == null && pending.size < 100) pending.add(op) // before configure(): replayed afterwards
+        }
+        if (e != null) op(e)
+    }
+}

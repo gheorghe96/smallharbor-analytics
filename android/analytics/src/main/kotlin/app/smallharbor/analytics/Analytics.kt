@@ -97,7 +97,7 @@ object Analytics {
     /** The anonymous user ID (null before `configure`). */
     @JvmStatic
     val userId: String?
-        get() = synchronized(lock) { engine }?.userId?.takeIf { it.isNotEmpty() }
+        get() = synchronized(lock) { engine }?.let { e -> if (e.userId.isEmpty()) e.sync(); e.userId }?.takeIf { it.isNotEmpty() }
 
     private fun run(op: (Engine) -> Unit) {
         val e: Engine?

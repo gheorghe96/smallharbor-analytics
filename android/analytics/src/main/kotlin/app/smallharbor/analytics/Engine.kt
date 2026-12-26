@@ -154,6 +154,13 @@ internal class Engine(
         storage.set(K_USERPROPS, userProps.toString())
     }
 
+    /** Blocks (briefly) until everything queued before this call has run, so [userId] is set after `start`. */
+    fun sync() {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        scheduler.execute { latch.countDown() }
+        latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+    }
+
     fun identify(accountId: String, props: Map<String, Any?>?) {
         if (accountId.isEmpty()) return
         scheduler.execute {

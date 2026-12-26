@@ -54,7 +54,7 @@ onMounted(load);
       </el-col>
     </el-row>
 
-    <el-dialog v-model="dialog" :title="created ? `Set up ${created.name}` : 'New app'" width="760px" @closed="close">
+    <el-dialog v-model="dialog" :title="created ? `Set up ${created.name}` : 'New app'" width="760px" top="5vh" class="setup-dialog" @closed="close">
       <template v-if="!created">
         <el-input v-model="name" placeholder="App name, e.g. Slowburn" @keyup.enter="create" />
       </template>
@@ -68,3 +68,8 @@ onMounted(load);
 </template>
 
 <style scoped>.l { font-size: 11px; color: #909399; text-transform: uppercase }</style>
+<style>
+/* Keep the dialog inside the window: header and Done button stay visible, body scrolls. */
+.setup-dialog { max-width: 94vw; }
+.setup-dialog .el-dialog__body { max-height: 68vh; overflow-y: auto; padding-right: 8px; }
+</style>

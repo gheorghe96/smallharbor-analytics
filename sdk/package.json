@@ -1,16 +1,24 @@
 {
   "name": "@smallharbor/analytics",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Lightweight first-party analytics for React Native and Expo: anonymous user ID, sessions, screens and custom events.",
   "license": "MIT",
   "main": "./dist/index.js",
-  "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.mjs", "require": "./dist/index.js" },
-    "./expo-router": { "types": "./dist/expo-router.d.ts", "import": "./dist/expo-router.mjs", "require": "./dist/expo-router.js" }
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./expo-router": {
+      "types": "./dist/expo-router.d.ts",
+      "default": "./dist/expo-router.js"
+    }
   },
-  "files": ["dist", "README.md"],
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "sideEffects": false,
   "scripts": {
     "build": "tsup",
@@ -18,7 +26,13 @@
     "test": "npm run build && node test/smoke.mjs",
     "prepublishOnly": "npm run typecheck && npm run build"
   },
-  "keywords": ["analytics", "react-native", "expo", "events", "tracking"],
+  "keywords": [
+    "analytics",
+    "react-native",
+    "expo",
+    "events",
+    "tracking"
+  ],
   "peerDependencies": {
     "@react-native-async-storage/async-storage": ">=1.17.0",
     "expo-router": ">=3.0.0",
@@ -26,9 +40,15 @@
     "react-native": ">=0.70"
   },
   "peerDependenciesMeta": {
-    "@react-native-async-storage/async-storage": { "optional": true },
-    "expo-router": { "optional": true },
-    "react-native": { "optional": true }
+    "@react-native-async-storage/async-storage": {
+      "optional": true
+    },
+    "expo-router": {
+      "optional": true
+    },
+    "react-native": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

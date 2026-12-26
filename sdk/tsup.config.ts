@@ -1,7 +1,7 @@
 import { defineConfig } from "tsup";
 export default defineConfig({
   entry: ["src/index.ts", "src/expo-router.ts"],
-  format: ["cjs", "esm"],
+  format: ["cjs"],
   dts: true,
   clean: true,
   sourcemap: true,

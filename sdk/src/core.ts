@@ -89,22 +89,28 @@ function memoryStorage(): KeyValueStorage {
   };
 }
 
-function optional<T = any>(load: () => T): T | null {
-  try { return load(); } catch { return null; }
-}
+// Metro only resolves require("literal") calls that sit directly inside a try block
+// (optional dependencies), so every optional module is loaded exactly like this.
+let RN: any = null;
+try { RN = require("react-native"); } catch { /* not in React Native (tests) */ }
+let AsyncStorageMod: any = null;
+try { AsyncStorageMod = require("@react-native-async-storage/async-storage"); } catch { /* optional */ }
+let ExpoApplication: any = null;
+try { ExpoApplication = require("expo-application"); } catch { /* optional */ }
+let ExpoDevice: any = null;
+try { ExpoDevice = require("expo-device"); } catch { /* optional */ }
 
 function defaultStorage(): KeyValueStorage {
-  const mod = optional(() => require("@react-native-async-storage/async-storage"));
-  const as = mod?.default ?? mod;
+  const as = AsyncStorageMod?.default ?? AsyncStorageMod;
   if (as?.getItem) return as;
   console.warn("[smallharbor] AsyncStorage not found: install @react-native-async-storage/async-storage so the user ID survives restarts.");
   return memoryStorage();
 }
 
 function deviceInfo() {
-  const rn = optional(() => require("react-native"));
-  const app = optional(() => require("expo-application"));
-  const dev = optional(() => require("expo-device"));
+  const rn = RN;
+  const app = ExpoApplication;
+  const dev = ExpoDevice;
   let locale: string | undefined;
   try { locale = Intl.DateTimeFormat().resolvedOptions().locale; } catch { /* ignore */ }
   return {
@@ -186,7 +192,7 @@ export function init(options: InitOptions): void {
 }
 
 function bindAppState() {
-  const rn = optional(() => require("react-native"));
+  const rn = RN;
   if (!rn?.AppState) return;
   appStateSub = rn.AppState.addEventListener("change", (state: string) => {
     if (state === "active") {

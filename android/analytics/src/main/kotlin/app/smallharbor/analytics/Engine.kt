@@ -59,6 +59,7 @@ internal class Engine(
         const val K_QUEUE = "smallharbor.queue"
         const val K_OPTOUT = "smallharbor.optout"
         const val K_USERPROPS = "smallharbor.userprops"
+        const val K_EXTERNAL = "smallharbor.external"
         const val MAX_QUEUE = 1000
         const val MAX_BATCH = 100
     }
@@ -66,6 +67,7 @@ internal class Engine(
     @Volatile var userId: String = ""
         private set
     private var userProps = JSONObject()
+    private var externalId: String? = null
     private val events = ArrayList<JSONObject>()
     private var optedOut = false
     private var sessionId: String? = null
@@ -92,6 +94,7 @@ internal class Engine(
             storage.set(K_USER, JSONObject().put("id", userId).put("createdAt", iso(clock())).toString())
         }
         userProps = storage.get(K_USERPROPS)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+        externalId = externalId ?: storage.get(K_EXTERNAL)
         storage.get(K_QUEUE)?.let { raw ->
             runCatching {
                 val arr = JSONArray(raw)
@@ -151,6 +154,19 @@ internal class Engine(
         storage.set(K_USERPROPS, userProps.toString())
     }
 
+    fun identify(accountId: String, props: Map<String, Any?>?) {
+        if (accountId.isEmpty()) return
+        scheduler.execute {
+            externalId = accountId.take(128)
+            storage.set(K_EXTERNAL, externalId)
+            if (props != null) {
+                val j = toJson(props)
+                j.keys().forEach { userProps.put(it, j.get(it)) }
+                storage.set(K_USERPROPS, userProps.toString())
+            }
+        }
+    }
+
     fun flush() = scheduler.execute { flushLocked() }
 
     fun optOut() = scheduler.execute {
@@ -161,7 +177,8 @@ internal class Engine(
     fun optIn() = scheduler.execute { optedOut = false; storage.set(K_OPTOUT, "0") }
 
     fun reset() = scheduler.execute {
-        events.clear(); userProps = JSONObject()
+        events.clear(); userProps = JSONObject(); externalId = null
+        storage.set(K_EXTERNAL, null)
         userId = uuid()
         storage.set(K_USER, JSONObject().put("id", userId).put("createdAt", iso(clock())).toString())
         storage.set(K_USERPROPS, null); storage.set(K_QUEUE, null)
@@ -219,6 +236,7 @@ internal class Engine(
         val batch = events.take(MAX_BATCH)
         val d = device()
         val user = JSONObject().put("id", userId).put("props", userProps)
+        externalId?.let { user.put("externalId", it) }
         d.platform?.let { user.put("platform", it) }
         d.osVersion?.let { user.put("osVersion", it) }
         (cfg.appVersion ?: d.appVersion)?.let { user.put("appVersion", it) }

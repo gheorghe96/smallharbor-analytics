@@ -33,7 +33,7 @@ First-party analytics for React Native / Expo apps and native iOS / Android apps
 Dashboard → New app → copy the generated snippet (contains the app key and endpoint) into the app.
 
 ## Native iOS (Swift)
-Add the package (Xcode → Add Package Dependencies → this repo's URL, or `.package(url:..., from: "0.1.0")`), then:
+Add the package (Xcode → Add Package Dependencies → this repo's URL, or `.package(url:..., from: "0.2.0")`), then:
 ```swift
 import SmallharborAnalytics
 Analytics.configure(appKey: "shk_...", endpoint: "https://<ref>.supabase.co/functions/v1/ingest")
@@ -46,7 +46,7 @@ Analytics.setUserProperties(["country": "MD"])
 ## Native Android (Kotlin)
 Publish to your local Maven once (`cd android && ./gradlew :analytics:publishToMavenLocal`), add `mavenLocal()` to the app's repositories, then:
 ```kotlin
-implementation("app.smallharbor:analytics:0.1.0")
+implementation("app.smallharbor:analytics:0.2.0")
 // Application.onCreate()
 Analytics.configure(this, appKey = "shk_...", endpoint = "https://<ref>.supabase.co/functions/v1/ingest", autoTrackScreens = true)
 Analytics.screen("paywall")
@@ -55,6 +55,13 @@ Analytics.track("purchase_completed", mapOf("plan" to "annual"))
 `debug` defaults to whether the app is debuggable. Tests: `cd android && ./gradlew :analytics:testDebugUnitTest`.
 
 Both native clients keep the same behaviour as the JS SDK: persistent anonymous ID, offline queue (1000 events) with 30 s backoff on 5xx/network errors, a rejected batch (4xx) is dropped, `optOut()` / `optIn()` / `reset()` / `flush()` / `userId`.
+
+## Revenue, accounts and insights (0.2.0)
+- **Purchases:** `purchase`, `renewal`, `trialStarted`, `refund`, `cancelSubscription` (JS: `Analytics.purchase({ productId, amount, currency, transactionId, period })`; Swift: `Analytics.purchase(PurchaseInfo(...))`; Kotlin: `Analytics.purchase(PurchaseInfo(...))`). Same `transactionId` is never counted twice. USD values use the approximate rates in the `analytics_fx` table.
+- **StoreKit 2 (Swift):** `Analytics.trackStoreKitTransactions()` records purchases, trials, renewals and refunds automatically.
+- **RevenueCat:** deploy `supabase/functions/revenuecat-webhook`, set `REVENUECAT_WEBHOOK_SECRET`, add the webhook in RevenueCat (`...?appKey=shk_...`, header `Authorization: Bearer <secret>`), and set the subscriber attribute `$smallharborUserId` to `Analytics.userId` so revenue attaches to the right user. Server-side events cover renewals, cancellations and refunds even when the app is closed.
+- **Identify:** `Analytics.identify(accountId, props)` links the anonymous user to your own account id (searchable in the dashboard).
+- **Dashboard:** Overview (DAU/WAU/MAU, stickiness, breakdowns), Revenue (net revenue, ARPU/ARPPU, trial→paid, by product/country/platform, recent purchases), Retention cohorts (D1–D30), Events explorer (trend + property breakdown), ordered Funnels with a time window, Users (search, filters, revenue), Live feed, per-user timeline with purchases and LTV.
 
 ## Notes
 - The app key is public (ships in the app bundle); it can only write events. Reads require your login (RLS).

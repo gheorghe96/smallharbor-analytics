@@ -4,6 +4,7 @@ import {
   initSnippet, navSnippet, eventsSnippet,
   swiftInstall, swiftInit, swiftEvents,
   androidInstall, androidInit, androidEvents,
+  rnRevenue, swiftRevenue, androidRevenue, revenueCatSnippet,
 } from "../snippets";
 
 type Platform = "rn" | "ios" | "android";
@@ -20,18 +21,24 @@ const rn = computed<Step[]>(() => [
     note: "The app key is public by design: it can only write events. `debug` defaults to __DEV__, so development builds are tagged Debug and release builds Release; switch between them in the dashboard." },
   { title: "Track navigation", code: navSnippet },
   { title: "Track screens and events", code: eventsSnippet },
+  { title: "Track purchases and sign-in", code: rnRevenue },
+  { title: "Optional: RevenueCat webhook", code: revenueCatSnippet(props.appKey) },
 ]);
 const ios = computed<Step[]>(() => [
   { title: "Add the Swift package", code: swiftInstall, note: "iOS 14+, macOS 11+, tvOS 14+. No third-party dependencies." },
   { title: "Configure once at launch", code: swiftInit(props.appKey),
     note: "The app key is public by design: it can only write events. `debug` defaults to the DEBUG build flag, so Xcode runs are tagged Debug and archives Release." },
   { title: "Track screens and events", code: swiftEvents },
+  { title: "Track purchases and sign-in", code: swiftRevenue },
+  { title: "Optional: RevenueCat webhook", code: revenueCatSnippet(props.appKey) },
 ]);
 const android = computed<Step[]>(() => [
   { title: "Add the library", code: androidInstall, note: "minSdk 26. No third-party dependencies." },
   { title: "Configure once in Application.onCreate", code: androidInit(props.appKey),
     note: "The app key is public by design: it can only write events. `debug` defaults to whether the app is debuggable, so debug builds are tagged Debug and release builds Release." },
   { title: "Track screens and events", code: androidEvents },
+  { title: "Track purchases and sign-in", code: androidRevenue },
+  { title: "Optional: RevenueCat webhook", code: revenueCatSnippet(props.appKey) },
 ]);
 const steps = computed(() => ({ rn: rn.value, ios: ios.value, android: android.value })[platform.value]);
 const tabs: { id: Platform; label: string }[] = [

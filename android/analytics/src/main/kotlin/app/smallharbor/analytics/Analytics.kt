@@ -65,6 +65,21 @@ object Analytics {
     @JvmStatic @JvmOverloads
     fun screen(name: String, properties: Map<String, Any?>? = null) = run { it.screen(name, properties) }
 
+    /** Link this device's anonymous user to your own account id (e.g. after sign-in). Persisted until [reset]. */
+    @JvmStatic @JvmOverloads
+    fun identify(accountId: String, properties: Map<String, Any?>? = null) = run { it.identify(accountId, properties) }
+
+    /** First or one-time purchase (also consumables and lifetime unlocks). */
+    @JvmStatic fun purchase(info: PurchaseInfo) = run { it.track("purchase", info.toProperties()) }
+    /** Subscription renewal. */
+    @JvmStatic fun renewal(info: PurchaseInfo) = run { it.track("renewal", info.toProperties()) }
+    /** Free trial started. A later purchase or renewal by the same user counts as a trial conversion. */
+    @JvmStatic fun trialStarted(info: PurchaseInfo) = run { it.track("trial_started", info.toProperties()) }
+    /** Refund (subtracts from revenue). */
+    @JvmStatic fun refund(info: PurchaseInfo) = run { it.track("refund", info.toProperties()) }
+    /** Subscription cancelled (auto-renew turned off). Counts as zero revenue. */
+    @JvmStatic fun cancelSubscription(info: PurchaseInfo) = run { it.track("cancel", info.toProperties()) }
+
     /** Attach properties to the user profile (merged and persisted). */
     @JvmStatic
     fun setUserProperties(properties: Map<String, Any?>) = run { it.setUserProperties(properties) }

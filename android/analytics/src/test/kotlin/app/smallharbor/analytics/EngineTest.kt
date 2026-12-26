@@ -146,4 +146,27 @@ class EngineTest {
         e2.start(); e2.flush()
         assertTrue("kept" in t2.names)
     }
+
+    @Test fun identifyAndPurchasePayload() {
+        val storage = MemStorage()
+        val (e, _, t) = make(storage)
+        e.start()
+        e.identify("acct_42", mapOf("plan" to "pro"))
+        e.track("purchase", PurchaseInfo("pro_year", 29.99, "EUR", "t2", "year", mapOf("source" to "paywall")).toProperties())
+        e.flush()
+        val user = t.bodies.last().getJSONObject("user")
+        assertEquals("acct_42", user.getString("externalId"))
+        assertEquals("pro", user.getJSONObject("props").getString("plan"))
+        val ev = t.bodies.flatMap { b -> (0 until b.getJSONArray("events").length()).map { b.getJSONArray("events").getJSONObject(it) } }
+            .first { it.getString("name") == "purchase" }.getJSONObject("props")
+        assertEquals("pro_year", ev.getString("productId")); assertEquals(29.99, ev.getDouble("amount"), 0.0)
+        assertEquals("EUR", ev.getString("currency")); assertEquals("t2", ev.getString("transactionId")); assertEquals("year", ev.getString("period"))
+        assertEquals("paywall", ev.getString("source"))
+
+        val (e2, _, t2) = make(storage)                 // persisted across launches
+        e2.start(); e2.track("x", null); e2.flush()
+        assertEquals("acct_42", t2.bodies.last().getJSONObject("user").getString("externalId"))
+        e2.reset(); e2.track("y", null); e2.flush()
+        assertFalse(t2.bodies.last().getJSONObject("user").has("externalId"))
+    }
 }

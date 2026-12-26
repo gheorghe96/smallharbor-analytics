@@ -46,6 +46,7 @@ const K_USER = "@smallharbor/user";
 const K_QUEUE = "@smallharbor/queue";
 const K_OPTOUT = "@smallharbor/optout";
 const K_USERPROPS = "@smallharbor/userprops";
+const K_EXTERNAL = "@smallharbor/external";
 const MAX_QUEUE = 1000;
 const MAX_BATCH = 100;
 
@@ -55,6 +56,7 @@ let cfg: Required<Pick<InitOptions, "appKey" | "endpoint" | "flushIntervalSec" |
 let storage: KeyValueStorage;
 let userId: string | null = null;
 let userProps: Props = {};
+let externalId: string | null = null;
 let queue: QueuedEvent[] = [];
 let optedOut = false;
 let sessionId: string | null = null;
@@ -175,6 +177,7 @@ export function init(options: InitOptions): void {
       try { await storage.setItem(K_USER, JSON.stringify({ id: userId, createdAt: new Date().toISOString() })); } catch { /* ignore */ }
     }
     try { userProps = { ...JSON.parse((await storage.getItem(K_USERPROPS)) || "{}"), ...userProps }; } catch { /* keep in-memory */ }
+    try { externalId = externalId ?? (await storage.getItem(K_EXTERNAL)) ?? null; } catch { /* keep in-memory */ }
     try { queue = [...JSON.parse((await storage.getItem(K_QUEUE)) || "[]"), ...queue]; } catch { /* keep in-memory queue */ }
     optedOut = options.startOptedOut ? (await storage.getItem(K_OPTOUT)) !== "0" : (await storage.getItem(K_OPTOUT)) === "1";
     log("ready, user", userId, firstOpen ? "(new)" : "");
@@ -220,6 +223,46 @@ export function screen(name: string, props?: Props): void {
   enqueue({ name: "screen_view", screen: name, sessionId: sessionId ?? undefined, props, ts: new Date().toISOString() });
 }
 
+/** Money events. Amounts are in the purchase currency (e.g. 29.99 + "EUR"); the dashboard converts to approximate USD. */
+export interface PurchaseInfo {
+  /** Store product id, e.g. "pro_yearly". */
+  productId: string;
+  /** Price paid in `currency`. 0 for a free trial. */
+  amount?: number;
+  /** ISO 4217 code, e.g. "USD". Defaults to USD. */
+  currency?: string;
+  /** Store transaction id. Strongly recommended: the same transaction is never counted twice. */
+  transactionId?: string;
+  /** "week" | "month" | "year" | "lifetime" | "consumable" or your own label. */
+  period?: string;
+  /** Any extra properties (kept on the event). */
+  props?: Props;
+}
+type PurchaseKind = "purchase" | "renewal" | "trial_started" | "refund" | "cancel";
+function money(kind: PurchaseKind, info: PurchaseInfo): void {
+  if (!info?.productId) return;
+  const { productId, amount, currency, transactionId, period, props } = info;
+  track(kind, { ...props, productId, amount: amount ?? 0, currency: currency ?? "USD", transactionId: transactionId ?? null, period: period ?? null });
+}
+/** First or one-time purchase (also use for consumables and lifetime unlocks). */
+export function purchase(info: PurchaseInfo): void { money("purchase", info); }
+/** Subscription renewal. */
+export function renewal(info: PurchaseInfo): void { money("renewal", info); }
+/** Free trial started (amount 0). A later purchase/renewal by the same user counts as a trial conversion. */
+export function trialStarted(info: PurchaseInfo): void { money("trial_started", info); }
+/** Refund (subtracts from revenue). */
+export function refund(info: PurchaseInfo): void { money("refund", info); }
+/** Subscription cancelled (auto-renew turned off). Zero amount. */
+export function cancelSubscription(info: PurchaseInfo): void { money("cancel", info); }
+
+/** Link this device's anonymous user to your own account id (e.g. after sign-in). Persisted until reset(). */
+export function identify(accountId: string, props?: Props): void {
+  if (!accountId) return;
+  externalId = String(accountId).slice(0, 128);
+  void readyPromise.then(() => storage.setItem(K_EXTERNAL, externalId as string).catch(() => {}));
+  if (props) setUserProperties(props);
+}
+
 /** Attach properties to the user profile (merged, persisted). */
 export function setUserProperties(props: Props): void {
   userProps = { ...userProps, ...props };
@@ -241,7 +284,7 @@ export async function flush(): Promise<void> {
         const res = await cfg.fetch(cfg.endpoint, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ appKey: cfg.appKey, environment: cfg.environment, user: { id: userId, ...deviceInfo(), props: userProps }, events: batch }),
+          body: JSON.stringify({ appKey: cfg.appKey, environment: cfg.environment, user: { id: userId, ...(externalId ? { externalId } : {}), ...deviceInfo(), props: userProps }, events: batch }),
           signal: ctrl?.signal,
         });
         status = res.status;
@@ -286,10 +329,11 @@ export async function optIn(): Promise<void> {
 /** Forget this user and start fresh with a new ID (e.g. on "delete my data"). */
 export async function reset(): Promise<void> {
   await readyPromise;
-  queue = []; userProps = {};
+  queue = []; userProps = {}; externalId = null;
   userId = uuid();
   await storage.setItem(K_USER, JSON.stringify({ id: userId, createdAt: new Date().toISOString() })).catch(() => {});
   await storage.removeItem(K_USERPROPS).catch(() => {});
+  await storage.removeItem(K_EXTERNAL).catch(() => {});
   await storage.removeItem(K_QUEUE).catch(() => {});
   newSession();
 }

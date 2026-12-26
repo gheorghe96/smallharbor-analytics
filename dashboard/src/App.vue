@@ -35,3 +35,6 @@ body { margin: 0; background: #f5f7fa; font-family: -apple-system, system-ui, sa
 .kpi .l { font-size: 12px; color: #909399; text-transform: uppercase; letter-spacing: .04em; }
 pre.code { background: #1d2b3a; color: #e6edf3; padding: 12px 14px; border-radius: 8px; overflow: auto; font-size: 12.5px; }
 </style>
+<style>
+.hint { margin: 10px 0 0; font-size: 12px; color: #909399; line-height: 1.5; }
+</style>

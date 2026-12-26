@@ -60,6 +60,7 @@ final class Engine: @unchecked Sendable {
     static let kQueue = "smallharbor.queue"
     static let kOptOut = "smallharbor.optout"
     static let kUserProps = "smallharbor.userprops"
+    static let kExternal = "smallharbor.external"
     static let maxQueue = 1000
     static let maxBatch = 100
 
@@ -72,6 +73,7 @@ final class Engine: @unchecked Sendable {
 
     private(set) var userId = ""
     private var userProps: [String: Any] = [:]
+    private var externalId: String?
     private var events: [[String: Any]] = []
     private var optedOut = false
     private var sessionId: String?
@@ -110,6 +112,7 @@ final class Engine: @unchecked Sendable {
                 storage.set(json(["id": userId, "createdAt": iso(now())]), forKey: Engine.kUser)
             }
             userProps = decode(storage.string(forKey: Engine.kUserProps)) as? [String: Any] ?? [:]
+            externalId = externalId ?? storage.string(forKey: Engine.kExternal)
             events = decode(storage.string(forKey: Engine.kQueue)) as? [[String: Any]] ?? []
             let flag = storage.string(forKey: Engine.kOptOut)
             optedOut = cfg.startOptedOut ? flag != "0" : flag == "1"
@@ -172,6 +175,15 @@ final class Engine: @unchecked Sendable {
         }
     }
 
+    func identify(_ accountId: String, _ props: AnalyticsProperties?) {
+        guard !accountId.isEmpty else { return }
+        queue.async { [self] in
+            externalId = String(accountId.prefix(128))
+            storage.set(externalId, forKey: Engine.kExternal)
+            if let props { for (k, v) in jsonObject(props) { userProps[k] = v }; storage.set(json(userProps), forKey: Engine.kUserProps) }
+        }
+    }
+
     func flush(completion: (() -> Void)? = nil) { queue.async { [self] in flushLocked(completion: completion) } }
 
     func optOut() {
@@ -185,7 +197,8 @@ final class Engine: @unchecked Sendable {
 
     func reset() {
         queue.async { [self] in
-            events = []; userProps = [:]
+            events = []; userProps = [:]; externalId = nil
+            storage.set(nil, forKey: Engine.kExternal)
             userId = UUID().uuidString.lowercased()
             storage.set(json(["id": userId, "createdAt": iso(now())]), forKey: Engine.kUser)
             storage.set(nil, forKey: Engine.kUserProps); storage.set(nil, forKey: Engine.kQueue)
@@ -231,6 +244,7 @@ final class Engine: @unchecked Sendable {
         let batch = Array(events.prefix(Engine.maxBatch))
         let d = device()
         var user: [String: Any] = ["id": userId, "props": userProps]
+        if let externalId { user["externalId"] = externalId }
         if let v = d.platform { user["platform"] = v }
         if let v = d.osVersion { user["osVersion"] = v }
         if let v = cfg.appVersion ?? d.appVersion { user["appVersion"] = v }

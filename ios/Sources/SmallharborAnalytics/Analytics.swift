@@ -62,6 +62,22 @@ public enum Analytics {
         run { $0.screen(name, properties) }
     }
 
+    /// Link this device's anonymous user to your own account id (e.g. after sign-in). Persisted until `reset()`.
+    public static func identify(_ accountId: String, _ properties: AnalyticsProperties? = nil) {
+        run { $0.identify(accountId, properties) }
+    }
+
+    /// First or one-time purchase (also consumables and lifetime unlocks).
+    public static func purchase(_ info: PurchaseInfo) { run { $0.track(PurchaseKind.purchase.rawValue, info.properties) } }
+    /// Subscription renewal.
+    public static func renewal(_ info: PurchaseInfo) { run { $0.track(PurchaseKind.renewal.rawValue, info.properties) } }
+    /// Free trial started. A later purchase or renewal by the same user counts as a trial conversion.
+    public static func trialStarted(_ info: PurchaseInfo) { run { $0.track(PurchaseKind.trialStarted.rawValue, info.properties) } }
+    /// Refund (subtracts from revenue).
+    public static func refund(_ info: PurchaseInfo) { run { $0.track(PurchaseKind.refund.rawValue, info.properties) } }
+    /// Subscription cancelled (auto-renew turned off). Counts as zero revenue.
+    public static func cancelSubscription(_ info: PurchaseInfo) { run { $0.track(PurchaseKind.cancel.rawValue, info.properties) } }
+
     /// Attach properties to the user profile (merged and persisted).
     public static func setUserProperties(_ properties: AnalyticsProperties) {
         run { $0.setUserProperties(properties) }

@@ -62,5 +62,28 @@ await new Promise((r) => setTimeout(r, 100));
 assert.equal(calls2[0].environment, "debug");
 console.log("debug:true -> environment debug: ok");
 sdk.shutdown();
+
+
+// identify + purchase events
+sdk.shutdown();
+const calls3 = [];
+sdk.init({ appKey: KEY, endpoint: "http://x/ingest", storage: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} },
+  fetch: async (u, i) => { calls3.push(JSON.parse(i.body)); return { status: 200 }; }, flushIntervalSec: 3600 });
+sdk.identify("acct_42", { plan: "pro" });
+sdk.trialStarted({ productId: "pro_year", currency: "EUR", transactionId: "t1", period: "year" });
+sdk.purchase({ productId: "pro_year", amount: 29.99, currency: "EUR", transactionId: "t2", period: "year", props: { source: "paywall" } });
+sdk.refund({ productId: "pro_year", amount: 29.99, currency: "EUR", transactionId: "t3" });
+sdk.purchase({ productId: "" }); // ignored
+await sdk.flush();
+await new Promise((r) => setTimeout(r, 50));
+await sdk.flush();
+const ev3 = calls3.flatMap((c) => c.events);
+const p = ev3.find((e) => e.name === "purchase");
+assert.deepEqual([p.props.productId, p.props.amount, p.props.currency, p.props.transactionId, p.props.period, p.props.source], ["pro_year", 29.99, "EUR", "t2", "year", "paywall"]);
+assert.equal(ev3.filter((e) => ["trial_started", "purchase", "refund"].includes(e.name)).length, 3);
+assert.equal(calls3.at(-1).user.externalId, "acct_42");
+assert.equal(calls3.at(-1).user.props.plan, "pro");
+console.log("identify + purchase events: ok");
+sdk.shutdown();
 console.log("SMOKE OK");
 process.exit(0);

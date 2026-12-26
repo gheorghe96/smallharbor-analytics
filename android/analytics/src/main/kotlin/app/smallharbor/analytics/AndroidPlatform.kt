@@ -95,7 +95,7 @@ internal class LifecycleBinder(
 
     override fun onActivityStopped(activity: Activity) {
         if (activity.isChangingConfigurations) { started--; return }
-        if (--started == 0) engine.appDidEnterBackground()
+        if (--started <= 0) { started = 0; engine.appDidEnterBackground() } // <0: configure() ran after the first start
     }
 
     override fun onActivityResumed(activity: Activity) {

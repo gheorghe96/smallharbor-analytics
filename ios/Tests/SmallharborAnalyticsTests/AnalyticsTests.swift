@@ -145,3 +145,38 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertNotEqual(e.userId, old)
     }
 }
+
+final class RevenueTests: XCTestCase {
+    func testPurchasePropertiesMatchServerContract() {
+        let info = PurchaseInfo(productId: "pro_year", amount: 29.99, currency: "EUR", transactionId: "t2", period: "year",
+                                extra: ["source": "paywall"])
+        let p = jsonObject(info.properties)
+        XCTAssertEqual(p["productId"] as? String, "pro_year")
+        XCTAssertEqual(p["amount"] as? Double, 29.99)
+        XCTAssertEqual(p["currency"] as? String, "EUR")
+        XCTAssertEqual(p["transactionId"] as? String, "t2")
+        XCTAssertEqual(p["period"] as? String, "year")
+        XCTAssertEqual(p["source"] as? String, "paywall")
+        XCTAssertEqual(PurchaseKind.trialStarted.rawValue, "trial_started")
+    }
+
+    func testIdentifyIsSentAndPersistedAndResetClears() {
+        let key = "shk_" + String(repeating: "a", count: 32)
+        let storage = MemoryStorage(), t = MockTransport()
+        var cfg = Engine.Config(appKey: key, endpoint: URL(string: "https://x.test/i")!, debug: false, verbose: false)
+        cfg.flushInterval = 3600
+        let mk = { Engine(config: cfg, storage: storage, transport: t, device: { DeviceInfo() }) }
+        let e = mk()
+        e.start(); e.identify("acct_42", ["plan": "pro"]); e.track(PurchaseKind.purchase.rawValue, PurchaseInfo(productId: "p", amount: 1).properties)
+        e.queue.sync {}; e.flush(); e.queue.sync {}
+        let user = t.bodies.last!["user"] as! [String: Any]
+        XCTAssertEqual(user["externalId"] as? String, "acct_42")
+        XCTAssertEqual((user["props"] as! [String: Any])["plan"] as? String, "pro")
+        e.shutdown()
+
+        let e2 = mk(); e2.start(); e2.queue.sync {}; e2.track("x", nil); e2.queue.sync {}; e2.flush(); e2.queue.sync {}
+        XCTAssertEqual((t.bodies.last!["user"] as! [String: Any])["externalId"] as? String, "acct_42")
+        e2.reset(); e2.track("y", nil); e2.queue.sync {}; e2.flush(); e2.queue.sync {}
+        XCTAssertNil((t.bodies.last!["user"] as! [String: Any])["externalId"])
+    }
+}

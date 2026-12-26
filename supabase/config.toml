@@ -1,0 +1,5 @@
+project_id = "smallharbor-analytics"
+
+[functions.ingest]
+# Called from mobile apps with no user JWT; the app key is validated inside.
+verify_jwt = false

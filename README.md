@@ -67,3 +67,13 @@ Both native clients keep the same behaviour as the JS SDK: persistent anonymous 
 - The app key is public (ships in the app bundle); it can only write events. Reads require your login (RLS).
 - Raw events can be pruned with `select analytics_prune_events(180)` (schedule via pg_cron).
 - Privacy: the SDK sends a random device-generated UUID, no ads ID, no IP stored (country from the edge header only). Mention analytics in your privacy policy; `optOut()` / `reset()` are provided.
+
+## Shared Supabase project: do not use `db push`
+The backend runs in a Supabase project that also hosts another app, whose own migration history uses the same version numbers (0001–0013). A normal `supabase db push` here would treat these migrations as already applied and can break that app's pushes. Apply migrations with:
+
+```
+supabase link --project-ref <ref>
+./supabase/apply-direct.sh
+```
+
+It runs every `supabase/migrations/*.sql` that has not been applied yet and tracks progress in `public.analytics_migrations`, without touching `supabase_migrations`. Only `analytics_*` objects may be created or changed.

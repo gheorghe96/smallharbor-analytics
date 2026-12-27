@@ -10,3 +10,7 @@ verify_jwt = false
 [functions.apple-notifications]
 # Called by Apple; authenticity comes from the JWS signature chain, not a Supabase JWT.
 verify_jwt = false
+
+[functions.play-notifications]
+# Called by a Google Cloud Pub/Sub push subscription; authenticity comes from the token in the URL, not a Supabase JWT.
+verify_jwt = false

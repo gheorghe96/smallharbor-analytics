@@ -6,3 +6,7 @@ verify_jwt = false
 
 [functions.revenuecat-webhook]
 verify_jwt = false
+
+[functions.apple-notifications]
+# Called by Apple; authenticity comes from the JWS signature chain, not a Supabase JWT.
+verify_jwt = false

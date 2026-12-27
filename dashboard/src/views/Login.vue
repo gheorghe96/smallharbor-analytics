@@ -22,14 +22,27 @@ async function submit() {
 </script>
 
 <template>
-  <div style="max-width: 360px; margin: 12vh auto">
-    <h2>⚓ Smallharbor Analytics</h2>
-    <el-button type="primary" style="width: 100%; margin-bottom: 16px" @click="github">Sign in with GitHub</el-button>
-    <el-divider>or email</el-divider>
-    <el-form @submit.prevent="submit" label-position="top">
-      <el-form-item label="Email"><el-input v-model="email" type="email" autocomplete="username" /></el-form-item>
-      <el-form-item label="Password"><el-input v-model="password" type="password" show-password autocomplete="current-password" @keyup.enter="submit" /></el-form-item>
-      <el-button :loading="busy" style="width: 100%" @click="submit">Sign in</el-button>
-    </el-form>
+  <div class="login">
+    <div class="panel">
+      <div class="logo">⚓</div>
+      <h2>Smallharbor Analytics</h2>
+      <p class="muted">Product analytics and subscription revenue for your apps.</p>
+      <el-button type="primary" size="large" style="width: 100%" @click="github">Continue with GitHub</el-button>
+      <el-divider><span class="muted" style="font-size: 12px">or with email</span></el-divider>
+      <el-form @submit.prevent="submit" label-position="top">
+        <el-form-item label="Email"><el-input v-model="email" size="large" type="email" autocomplete="username" /></el-form-item>
+        <el-form-item label="Password"><el-input v-model="password" size="large" type="password" show-password autocomplete="current-password" @keyup.enter="submit" /></el-form-item>
+        <el-button :loading="busy" size="large" style="width: 100%" @click="submit">Sign in</el-button>
+      </el-form>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.login { min-height: 100vh; display: grid; place-items: center; padding: 24px; box-sizing: border-box;
+  background: radial-gradient(900px 500px at 15% -10%, var(--sh-accent-soft), transparent 60%), radial-gradient(700px 420px at 100% 110%, rgba(22, 179, 148, .10), transparent 60%); }
+.panel { width: 100%; max-width: 380px; background: var(--sh-card); border: 1px solid var(--sh-border); border-radius: 20px; padding: 32px 28px; box-shadow: 0 20px 50px rgba(16, 24, 40, .08); }
+.logo { width: 44px; height: 44px; display: grid; place-items: center; background: var(--sh-accent); color: #fff; border-radius: 12px; font-size: 22px; }
+h2 { margin: 16px 0 4px; font-size: 22px; }
+p { margin: 0 0 22px; font-size: 14px; }
+</style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, onMounted } from "vue";
+import { ref, watch, onMounted, type Component } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { supabase } from "../supabase";
@@ -18,13 +18,36 @@ import { env } from "../env";
 const props = defineProps<{ id: string }>();
 const router = useRouter();
 const app = ref<any>(null);
-const days = ref(30);
+const days = ref(Number(localStorage.getItem("sh-days")) || 30);
 const tab = ref(localStorage.getItem("sh-tab") || "overview");
+
+type Item = { key: string; label: string; icon: string; comp?: Component; range?: boolean };
+const groups: { title: string; items: Item[] }[] = [
+  { title: "Product analytics", items: [
+    { key: "overview", label: "Overview", icon: "M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z", comp: OverviewTab, range: true },
+    { key: "events", label: "Events & screens", icon: "M13 2L3 14h7l-1 8 10-12h-7l1-8z", comp: EventsTab, range: true },
+    { key: "funnel", label: "Funnels", icon: "M3 4h18l-7 8v6l-4 2v-8L3 4z", comp: FunnelTab, range: true },
+    { key: "retention", label: "Retention", icon: "M3 3v18h18M7 14l4-4 3 3 5-6", comp: RetentionTab, range: true },
+    { key: "users", label: "Users", icon: "M16 11a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM4 21c0-4 4-6 8-6s8 2 8 6", comp: UsersTab },
+    { key: "live", label: "Live events", icon: "M12 12m-2 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0M5 12a7 7 0 0 1 14 0M2 12a10 10 0 0 1 20 0", comp: LiveTab },
+  ] },
+  { title: "Revenue", items: [
+    { key: "revenue", label: "Revenue", icon: "M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6", comp: RevenueTab, range: true },
+    { key: "subscriptions", label: "Subscriptions", icon: "M21 12a9 9 0 1 1-3-6.7M21 3v6h-6", comp: SubscriptionsTab, range: true },
+    { key: "notifications", label: "Store notifications", icon: "M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0", comp: NotificationsTab, range: true },
+  ] },
+  { title: "Project", items: [
+    { key: "setup", label: "Setup", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" },
+  ] },
+];
+const all = groups.flatMap((g) => g.items);
+const current = () => all.find((i) => i.key === tab.value) ?? all[0];
 
 onMounted(async () => {
   app.value = (await supabase.from("analytics_apps").select("*").eq("id", props.id).single()).data;
 });
 watch(tab, (t) => localStorage.setItem("sh-tab", t));
+watch(days, (d) => localStorage.setItem("sh-days", String(d)));
 
 async function remove() {
   await ElMessageBox.confirm(`Delete "${app.value.name}" and ALL its users, events and purchases? This cannot be undone.`, "Delete app", { type: "warning" });
@@ -35,35 +58,68 @@ async function remove() {
 </script>
 
 <template>
-  <div v-if="app" style="max-width: 1200px; margin: 0 auto">
-    <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap">
-      <el-button link @click="router.push('/')">← Apps</el-button>
-      <h2 style="margin: 0; flex: 1">{{ app.name }}</h2>
-      <el-radio-group v-model="env">
-        <el-radio-button value="release">Release</el-radio-button>
-        <el-radio-button value="debug">Debug</el-radio-button>
-      </el-radio-group>
-      <el-select v-model="days" style="width: 130px">
-        <el-option :value="7" label="Last 7 days" /><el-option :value="30" label="Last 30 days" /><el-option :value="90" label="Last 90 days" />
-      </el-select>
-    </div>
+  <div v-if="app" class="shell">
+    <aside class="side">
+      <button class="back" @click="router.push('/')">← All apps</button>
+      <div class="app-id">
+        <div class="avatar">{{ app.name.slice(0, 1).toUpperCase() }}</div>
+        <div><b>{{ app.name }}</b><div class="muted small">{{ env === "debug" ? "Debug data" : "Production data" }}</div></div>
+      </div>
+      <nav>
+        <template v-for="g in groups" :key="g.title">
+          <div class="group">{{ g.title }}</div>
+          <a v-for="i in g.items" :key="i.key" :class="{ on: tab === i.key }" @click="tab = i.key">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path :d="i.icon" /></svg>
+            {{ i.label }}
+          </a>
+        </template>
+      </nav>
+    </aside>
 
-    <el-tabs v-model="tab">
-      <el-tab-pane label="Overview" name="overview" lazy><OverviewTab :id="id" :days="days" /></el-tab-pane>
-      <el-tab-pane label="Revenue" name="revenue" lazy><RevenueTab :id="id" :days="days" /></el-tab-pane>
-      <el-tab-pane label="Subscriptions" name="subscriptions" lazy><SubscriptionsTab :id="id" :days="days" /></el-tab-pane>
-      <el-tab-pane label="Notifications" name="notifications" lazy><NotificationsTab :id="id" :days="days" /></el-tab-pane>
-      <el-tab-pane label="Retention" name="retention" lazy><RetentionTab :id="id" :days="days" /></el-tab-pane>
-      <el-tab-pane label="Events & screens" name="events" lazy><EventsTab :id="id" :days="days" /></el-tab-pane>
-      <el-tab-pane label="Funnel" name="funnel" lazy><FunnelTab :id="id" :days="days" /></el-tab-pane>
-      <el-tab-pane label="Users" name="users" lazy><UsersTab :id="id" /></el-tab-pane>
-      <el-tab-pane label="Live" name="live" lazy><LiveTab :id="id" /></el-tab-pane>
-      <el-tab-pane label="Setup" name="setup" lazy>
-        <el-card><SetupGuide :app-key="app.app_key" />
+    <section class="content">
+      <div class="toolbar">
+        <div class="page-title" style="margin: 0"><h3>{{ current().label }}</h3></div>
+        <div class="spacer" />
+        <el-radio-group v-model="env">
+          <el-radio-button value="release">Release</el-radio-button>
+          <el-radio-button value="debug">Debug</el-radio-button>
+        </el-radio-group>
+        <el-select v-if="current().range" v-model="days" style="width: 140px">
+          <el-option :value="7" label="Last 7 days" /><el-option :value="14" label="Last 14 days" /><el-option :value="30" label="Last 30 days" /><el-option :value="90" label="Last 90 days" />
+        </el-select>
+      </div>
+
+      <template v-if="tab === 'setup'">
+        <el-card>
+          <SetupGuide :app-key="app.app_key" />
           <el-divider />
           <el-button type="danger" plain @click="remove">Delete app…</el-button>
         </el-card>
-      </el-tab-pane>
-    </el-tabs>
+      </template>
+      <component :is="current().comp" v-else :id="id" :days="days" :key="tab" />
+    </section>
   </div>
 </template>
+
+<style scoped>
+.shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 28px; max-width: 1360px; margin: 0 auto; align-items: start; }
+.side { position: sticky; top: 80px; }
+.back { background: none; border: none; color: var(--sh-muted); font: inherit; font-size: 13px; cursor: pointer; padding: 0; margin-bottom: 14px; }
+.back:hover { color: var(--sh-text); }
+.app-id { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; padding: 10px; background: var(--sh-card); border: 1px solid var(--sh-border); border-radius: 12px; }
+.avatar { width: 34px; height: 34px; border-radius: 10px; background: var(--sh-accent); color: #fff; display: grid; place-items: center; font-weight: 700; }
+.small { font-size: 11.5px; }
+nav a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; color: var(--sh-muted); font-size: 13.5px; font-weight: 500; cursor: pointer; user-select: none; }
+nav a:hover { background: var(--sh-hover); color: var(--sh-text); }
+nav a.on { background: var(--sh-accent-soft); color: var(--sh-accent); }
+.group { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--sh-muted); margin: 16px 10px 6px; font-weight: 600; opacity: .8; }
+.toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+.content { min-width: 0; }
+@media (max-width: 900px) {
+  .shell { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .side { position: static; }
+  .app-id, .group, .back { display: none; }
+  nav { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 4px; }
+  nav a { white-space: nowrap; }
+}
+</style>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, onMounted } from "vue";
 import { useRouter } from "vue-router";
+import KpiCard from "../components/KpiCard.vue";
 import { rpc, money, fmtTime, short } from "../api";
 import { env } from "../env";
 
@@ -32,17 +33,21 @@ const left = (iso: string | null) => {
 </script>
 
 <template>
-  <div v-if="s" class="kpis">
-    <div class="kpi"><div class="v">{{ s.active }}</div><div class="l">Active subscriptions</div></div>
-    <div class="kpi"><div class="v">{{ s.trial }}</div><div class="l">In trial</div></div>
-    <div class="kpi"><div class="v">{{ money(s.mrr_usd) }}</div><div class="l">MRR (≈ USD)</div></div>
-    <div class="kpi"><div class="v">{{ s.will_cancel }}</div><div class="l">Won't renew</div></div>
-    <div class="kpi"><div class="v">{{ s.new_30d }}</div><div class="l">New (30d)</div></div>
-    <div class="kpi"><div class="v">{{ s.renewals_30d }}</div><div class="l">Renewals (30d)</div></div>
-    <div class="kpi"><div class="v">{{ s.expired_30d }}</div><div class="l">Expired (30d)</div></div>
-    <div class="kpi"><div class="v">{{ s.expired }}</div><div class="l">Expired (total)</div></div>
-    <div class="kpi"><div class="v">{{ s.refunded }}</div><div class="l">Refunded</div></div>
-  </div>
+  <template v-if="s">
+    <div class="kpis">
+      <KpiCard label="MRR (≈ USD)" :value="money(s.mrr_usd)" sub="monthly recurring revenue" />
+      <KpiCard label="Active subscriptions" :value="s.active" :sub="`${s.new_30d} new · ${s.renewals_30d} renewals (30d)`" accent="#16b394" />
+      <KpiCard label="In trial" :value="s.trial" accent="#f5a524" />
+      <KpiCard label="Won't renew" :value="s.will_cancel" sub="auto-renew turned off" accent="#ef5b7b" />
+      <KpiCard label="Expired (30d)" :value="s.expired_30d" :sub="`${s.expired} expired in total`" accent="#8a94a6" />
+      <KpiCard label="Refunded" :value="s.refunded" bad-up accent="#ef5b7b" />
+    </div>
+    <div class="dist">
+      <div v-for="seg in [['Active', s.active, '#16b394'], ['Trial', s.trial, '#f5a524'], ['Expired', s.expired, '#8a94a6'], ['Refunded', s.refunded, '#ef5b7b']]" :key="seg[0] as string"
+        :style="{ flex: Math.max(Number(seg[1]), 0.0001), background: seg[2] as string }" :title="`${seg[0]}: ${seg[1]}`" />
+    </div>
+    <div class="legend"><span v-for="seg in [['Active', s.active, '#16b394'], ['Trial', s.trial, '#f5a524'], ['Expired', s.expired, '#8a94a6'], ['Refunded', s.refunded, '#ef5b7b']]" :key="seg[0] as string"><i :style="{ background: seg[2] as string }" />{{ seg[0] }} {{ seg[1] }}</span></div>
+  </template>
 
   <el-card>
     <template #header>
@@ -77,3 +82,9 @@ const left = (iso: string | null) => {
     </p>
   </el-card>
 </template>
+
+<style scoped>
+.dist { display: flex; height: 10px; border-radius: 99px; overflow: hidden; gap: 2px; margin: 4px 0 8px; }
+.legend { display: flex; gap: 18px; font-size: 12.5px; color: var(--sh-muted); margin-bottom: 18px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+</style>

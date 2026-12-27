@@ -31,7 +31,7 @@ const rowClass = ({ row }: any) => (PURCHASE_NAMES.includes(row.name) ? "purchas
     <el-button link @click="router.push(`/apps/${id}`)">← Back</el-button>
     <h2 style="margin-top: 4px">
       User <code>{{ user.user_id.slice(0, 8) }}</code>
-      <span v-if="user.external_id" style="color: #909399; font-weight: 400"> · {{ user.external_id }}</span>
+      <span v-if="user.external_id" style="color: var(--sh-muted); font-weight: 400"> · {{ user.external_id }}</span>
       <el-tag v-if="user.revenue_usd > 0" type="success" style="margin-left: 8px">Paying · {{ money(user.revenue_usd) }}</el-tag>
       <el-tag v-if="user.environment === 'debug'" type="info" style="margin-left: 8px">Debug</el-tag>
     </h2>

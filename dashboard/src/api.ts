@@ -23,3 +23,11 @@ export const short = (id: string) => id.slice(0, 8);
 
 export const PURCHASE_NAMES = ["purchase", "renewal", "trial_started", "refund", "cancel"];
 export const kindTag: Record<string, string> = { purchase: "success", renewal: "success", trial_started: "warning", refund: "danger", cancel: "info" };
+
+/** Sum of a numeric field over a slice of a daily series. */
+export const sum = (rows: any[], key: string) => rows.reduce((a, r) => a + Number(r[key] ?? 0), 0);
+/** Split a series fetched for 2×N days into [previous N, current N]. */
+export const halves = <T>(rows: T[]): [T[], T[]] => { const h = Math.floor(rows.length / 2); return [rows.slice(0, h), rows.slice(h)]; };
+/** Percent change from prev to cur; null when there is no baseline. */
+export const change = (cur: number, prev: number): number | null => (prev > 0 ? Math.round(((cur - prev) / prev) * 1000) / 10 : null);
+export const compact = (n: number) => new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(n);

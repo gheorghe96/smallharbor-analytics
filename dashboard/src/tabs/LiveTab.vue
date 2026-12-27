@@ -30,7 +30,7 @@ const compact = (p: any) => { const s = JSON.stringify(p); return s === "{}" ? "
   <el-card>
     <template #header>
       <div style="display: flex; align-items: center; gap: 12px">
-        <span style="flex: 1">Latest events</span>
+        <span class="grow"><i class="dot" :class="{ on: auto }" />Latest events</span>
         <el-input v-model="filter" placeholder="Filter by event name" clearable size="small" style="width: 220px" />
         <el-switch v-model="auto" active-text="Live (5 s)" />
         <el-button size="small" @click="load">Refresh</el-button>
@@ -43,7 +43,13 @@ const compact = (p: any) => { const s = JSON.stringify(p); return s === "{}" ? "
       </template></el-table-column>
       <el-table-column prop="screen" label="Screen" width="160" />
       <el-table-column label="User" width="100"><template #default="{ row }"><code>{{ short(row.user_id) }}</code></template></el-table-column>
-      <el-table-column label="Properties"><template #default="{ row }"><code>{{ compact(row.props) }}</code></template></el-table-column>
+      <el-table-column label="Properties" min-width="200" show-overflow-tooltip><template #default="{ row }"><code v-if="compact(row.props)">{{ compact(row.props) }}</code></template></el-table-column>
     </el-table>
   </el-card>
 </template>
+
+<style scoped>
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--sh-muted); margin-right: 8px; }
+.dot.on { background: #16b394; box-shadow: 0 0 0 0 rgba(22, 179, 148, .6); animation: pulse 1.8s infinite; }
+@keyframes pulse { 70% { box-shadow: 0 0 0 8px rgba(22, 179, 148, 0); } 100% { box-shadow: 0 0 0 0 rgba(22, 179, 148, 0); } }
+</style>

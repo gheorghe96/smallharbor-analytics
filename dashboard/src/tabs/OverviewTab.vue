@@ -1,21 +1,29 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from "vue";
 import Chart from "../components/Chart.vue";
-import { rpc, pct } from "../api";
+import KpiCard from "../components/KpiCard.vue";
+import { rpc, pct, sum, halves, change, compact } from "../api";
+import { xAxis, yAxis, gradient, PALETTE } from "../theme";
 import { env } from "../env";
 
 const props = defineProps<{ id: string; days: number }>();
 const summary = ref<any>(null);
 const sticky = ref<any[]>([]);
 const daily = ref<any[]>([]);
+const topEvents = ref<any[]>([]);
 const dim = ref("platform");
 const breakdown = ref<any[]>([]);
+const metric = ref<"active" | "new">("active");
 
 async function load() {
   const a = { p_app: props.id, p_env: env.value };
-  summary.value = (await rpc("analytics_app_summary", a))[0];
-  daily.value = await rpc("analytics_daily_stats", { ...a, p_days: props.days });
-  sticky.value = await rpc("analytics_stickiness", { ...a, p_days: props.days });
+  const [s, d, st, te] = await Promise.all([
+    rpc("analytics_app_summary", a),
+    rpc("analytics_daily_stats", { ...a, p_days: props.days * 2 }), // 2× so we can compare with the previous period
+    rpc("analytics_stickiness", { ...a, p_days: props.days }),
+    rpc("analytics_top_events", { ...a, p_days: props.days }),
+  ]);
+  summary.value = s[0]; daily.value = d; sticky.value = st; topEvents.value = te.slice(0, 8);
   await loadBreakdown();
 }
 async function loadBreakdown() {
@@ -25,55 +33,86 @@ onMounted(load);
 watch([() => props.days, env], load);
 watch(dim, loadBreakdown);
 
-const stickiness = computed(() => summary.value ? pct(summary.value.dau, summary.value.mau) : 0);
-const chartOption = computed(() => ({
-  tooltip: { trigger: "axis" }, legend: { data: ["DAU", "WAU", "MAU", "New users"] },
-  grid: { left: 40, right: 16, top: 36, bottom: 24 },
-  xAxis: { type: "category", data: sticky.value.map((d) => d.day.slice(5)) },
-  yAxis: { type: "value", minInterval: 1 },
-  series: [
-    { name: "New users", type: "bar", data: daily.value.map((d) => d.new_users), itemStyle: { opacity: 0.5 } },
-    { name: "DAU", type: "line", smooth: true, data: sticky.value.map((d) => d.dau), areaStyle: { opacity: 0.1 } },
-    { name: "WAU", type: "line", smooth: true, data: sticky.value.map((d) => d.wau) },
-    { name: "MAU", type: "line", smooth: true, data: sticky.value.map((d) => d.mau) },
-  ],
-}));
-const pieOption = computed(() => ({
-  tooltip: { trigger: "item" },
-  series: [{ type: "pie", radius: ["45%", "72%"], label: { formatter: "{b}: {c}" }, data: breakdown.value.map((b) => ({ name: b.label, value: b.users })) }],
-}));
+const parts = computed(() => halves(daily.value));
+const cur = computed(() => parts.value[1]); const prev = computed(() => parts.value[0]);
+const newUsers = computed(() => sum(cur.value, "new_users"));
+const events = computed(() => sum(cur.value, "events"));
+const stickiness = computed(() => (summary.value ? pct(summary.value.dau, summary.value.mau) : 0));
+const maxBreak = computed(() => Math.max(...breakdown.value.map((b) => Number(b.users)), 1));
+const maxEvt = computed(() => Math.max(...topEvents.value.map((b) => Number(b.total)), 1));
+
+const chartOption = computed(() => {
+  const labels = (metric.value === "active" ? sticky.value : cur.value).map((d) => d.day.slice(5));
+  if (metric.value === "new") {
+    return {
+      tooltip: { trigger: "axis" }, grid: { left: 36, right: 8, top: 12, bottom: 24 },
+      xAxis: xAxis(labels), yAxis: yAxis(),
+      series: [{ name: "New users", type: "bar", barMaxWidth: 22, itemStyle: { borderRadius: [5, 5, 0, 0], color: PALETTE[0] }, data: cur.value.map((d) => d.new_users) }],
+    };
+  }
+  return {
+    tooltip: { trigger: "axis" }, legend: { right: 0, data: ["DAU", "WAU", "MAU"] },
+    grid: { left: 36, right: 8, top: 32, bottom: 24 }, xAxis: xAxis(labels), yAxis: yAxis(),
+    series: [
+      { name: "MAU", type: "line", smooth: true, symbol: "none", lineStyle: { width: 2 }, data: sticky.value.map((d) => d.mau) },
+      { name: "WAU", type: "line", smooth: true, symbol: "none", lineStyle: { width: 2 }, data: sticky.value.map((d) => d.wau) },
+      { name: "DAU", type: "line", smooth: true, symbol: "none", lineStyle: { width: 2.5 }, areaStyle: { color: gradient(PALETTE[0]) }, data: sticky.value.map((d) => d.dau) },
+    ],
+  };
+});
 </script>
 
 <template>
   <div v-if="summary" class="kpis">
-    <div class="kpi"><div class="v">{{ summary.total_users }}</div><div class="l">Total users</div></div>
-    <div class="kpi"><div class="v">{{ summary.new_today }}</div><div class="l">New today</div></div>
-    <div class="kpi"><div class="v">{{ summary.dau }}</div><div class="l">DAU (24h)</div></div>
-    <div class="kpi"><div class="v">{{ summary.wau }}</div><div class="l">WAU (7d)</div></div>
-    <div class="kpi"><div class="v">{{ summary.mau }}</div><div class="l">MAU (30d)</div></div>
-    <div class="kpi"><div class="v">{{ stickiness }}%</div><div class="l">Stickiness DAU/MAU</div></div>
-    <div class="kpi"><div class="v">{{ summary.events_today }}</div><div class="l">Events today</div></div>
+    <KpiCard label="Total users" :value="compact(summary.total_users)" :sub="`${summary.new_today} new today`" />
+    <KpiCard label="New users" :value="newUsers" :delta="change(newUsers, sum(prev, 'new_users'))" :spark="cur.map((d) => Number(d.new_users))" :sub="`last ${days} days`" />
+    <KpiCard label="Daily active" :value="summary.dau" :spark="sticky.map((d) => Number(d.dau))" sub="last 24 hours" />
+    <KpiCard label="Weekly active" :value="summary.wau" sub="last 7 days" accent="#16b394" />
+    <KpiCard label="Monthly active" :value="summary.mau" :sub="`${stickiness}% stickiness (DAU/MAU)`" accent="#f5a524" />
+    <KpiCard label="Events" :value="compact(events)" :delta="change(events, sum(prev, 'events'))" :spark="cur.map((d) => Number(d.events))" :sub="`last ${days} days`" accent="#9b6bff" />
   </div>
-  <el-card style="margin-bottom: 16px"><Chart :option="chartOption" /></el-card>
-  <el-card>
+
+  <el-card style="margin-bottom: 16px">
     <template #header>
-      <div style="display: flex; align-items: center; gap: 12px">
-        <span style="flex: 1">Active users by</span>
-        <el-radio-group v-model="dim" size="small">
-          <el-radio-button value="platform">Platform</el-radio-button>
-          <el-radio-button value="app_version">App version</el-radio-button>
-          <el-radio-button value="country">Country</el-radio-button>
-          <el-radio-button value="os_version">OS version</el-radio-button>
-          <el-radio-button value="device_model">Device</el-radio-button>
-          <el-radio-button value="locale">Locale</el-radio-button>
+      <div class="card-head">
+        <span class="grow">User activity</span>
+        <el-radio-group v-model="metric" size="small">
+          <el-radio-button value="active">Active users</el-radio-button>
+          <el-radio-button value="new">New users</el-radio-button>
         </el-radio-group>
       </div>
     </template>
-    <el-row :gutter="16">
-      <el-col :md="12" :xs="24"><Chart :option="pieOption" :height="260" /></el-col>
-      <el-col :md="12" :xs="24">
-        <el-table :data="breakdown" size="small" max-height="260"><el-table-column prop="label" label="Value" /><el-table-column prop="users" label="Users" width="90" /></el-table>
-      </el-col>
-    </el-row>
+    <Chart :option="chartOption" :height="300" />
   </el-card>
+
+  <div class="grid2">
+    <el-card>
+      <template #header>
+        <div class="card-head">
+          <span class="grow">Active users by</span>
+          <el-select v-model="dim" size="small" style="width: 140px">
+            <el-option value="platform" label="Platform" /><el-option value="app_version" label="App version" /><el-option value="country" label="Country" />
+            <el-option value="os_version" label="OS version" /><el-option value="device_model" label="Device" /><el-option value="locale" label="Locale" />
+          </el-select>
+        </div>
+      </template>
+      <div class="barlist">
+        <div v-for="b in breakdown.slice(0, 9)" :key="b.label" class="row">
+          <div class="fill" :style="{ width: (Number(b.users) / maxBreak) * 100 + '%' }" />
+          <span class="t">{{ b.label || "unknown" }}</span><span class="n">{{ b.users }}</span>
+        </div>
+        <div v-if="!breakdown.length" class="muted" style="padding: 24px 0; text-align: center">No data yet</div>
+      </div>
+    </el-card>
+    <el-card>
+      <template #header><div class="card-head"><span class="grow">Top events</span><span class="muted" style="font-size: 12px">last {{ days }} days</span></div></template>
+      <div class="barlist">
+        <div v-for="e in topEvents" :key="e.name" class="row">
+          <div class="fill" :style="{ width: (Number(e.total) / maxEvt) * 100 + '%' }" />
+          <span class="t">{{ e.name }}</span><span class="n">{{ compact(Number(e.total)) }} · {{ e.users }} users</span>
+        </div>
+        <div v-if="!topEvents.length" class="muted" style="padding: 24px 0; text-align: center">No events yet</div>
+      </div>
+    </el-card>
+  </div>
 </template>

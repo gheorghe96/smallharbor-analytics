@@ -1,54 +1,119 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from "vue";
-import Chart from "../components/Chart.vue";
 import { rpc } from "../api";
 import { env } from "../env";
 
 const props = defineProps<{ id: string; days: number }>();
-const stepsText = ref(localStorage.getItem("sh-funnel") || "first_open, onboarding_1, paywall_shown, purchase");
+const steps = ref<string[]>(
+  (localStorage.getItem("sh-funnel") || "first_open, onboarding_1, paywall_shown, purchase").split(",").map((s) => s.trim()).filter(Boolean));
 const ordered = ref(true);
 const windowHours = ref(168);
 const funnel = ref<any[]>([]);
+const options = ref<string[]>([]);
+const loading = ref(false);
 
-async function load() {
-  localStorage.setItem("sh-funnel", stepsText.value);
-  const steps = stepsText.value.split(",").map((s) => s.trim()).filter(Boolean);
-  if (!steps.length) { funnel.value = []; return; }
-  funnel.value = ordered.value
-    ? await rpc("analytics_funnel_ordered", { p_app: props.id, p_steps: steps, p_days: props.days, p_env: env.value, p_window_hours: windowHours.value })
-    : await rpc("analytics_funnel", { p_app: props.id, p_steps: steps, p_days: props.days, p_env: env.value });
+const presets = [
+  { name: "Paywall → purchase", steps: ["paywall_shown", "paywall_plan_selected", "purchase_started", "purchase"] },
+  { name: "Onboarding", steps: ["first_open", "onboarding_step_viewed", "paywall_shown"] },
+  { name: "Install → paying", steps: ["first_open", "paywall_shown", "purchase"] },
+];
+
+async function loadOptions() {
+  const a = { p_app: props.id, p_env: env.value, p_days: 90 };
+  const [ev, sc] = await Promise.all([rpc("analytics_top_events", a), rpc("analytics_top_screens", a)]);
+  options.value = [...new Set([...ev.map((e) => e.name), ...sc.map((s) => s.screen)])].filter(Boolean);
 }
-onMounted(load);
-watch([() => props.days, env, ordered, windowHours], load);
+async function load() {
+  localStorage.setItem("sh-funnel", steps.value.join(", "));
+  if (steps.value.length < 2) { funnel.value = []; return; }
+  loading.value = true;
+  const a = { p_app: props.id, p_steps: steps.value, p_days: props.days, p_env: env.value };
+  funnel.value = ordered.value ? await rpc("analytics_funnel_ordered", { ...a, p_window_hours: windowHours.value }) : await rpc("analytics_funnel", a);
+  loading.value = false;
+}
+onMounted(() => { loadOptions(); load(); });
+watch([() => props.days, env, ordered, windowHours, steps], load, { deep: true });
+watch(env, loadOptions);
 
-const option = computed(() => ({
-  tooltip: {}, grid: { left: 10, right: 40, top: 10, bottom: 20, containLabel: true },
-  xAxis: { type: "value" },
-  yAxis: { type: "category", inverse: true, data: funnel.value.map((f) => f.name) },
-  series: [{ type: "bar", data: funnel.value.map((f) => f.users), label: { show: true, position: "right" } }],
-}));
 const first = computed(() => Number(funnel.value[0]?.users) || 0);
-const stepPct = (i: number) => (i === 0 ? "100%" : Number(funnel.value[i - 1].users) ? Math.round((funnel.value[i].users / funnel.value[i - 1].users) * 100) + "%" : "–");
-const totalPct = (i: number) => first.value ? Math.round((funnel.value[i].users / first.value) * 100) + "%" : "–";
+const rows = computed(() => funnel.value.map((f, i) => {
+  const users = Number(f.users), before = i ? Number(funnel.value[i - 1].users) : users;
+  return {
+    name: f.name, users, i,
+    width: first.value ? Math.max((users / first.value) * 100, users > 0 ? 2 : 0) : 0,
+    fromFirst: first.value ? Math.round((users / first.value) * 1000) / 10 : 0,
+    fromPrev: before ? Math.round((users / before) * 1000) / 10 : 0,
+    lost: i ? before - users : 0,
+  };
+}));
+const overall = computed(() => (rows.value.length && first.value ? rows.value[rows.value.length - 1].fromFirst : null));
+const worst = computed(() => rows.value.slice(1).reduce((w: any, r) => (!w || r.fromPrev < w.fromPrev ? r : w), null as any));
+const hues = ["#5b6cff", "#6f7dff", "#16b394", "#f5a524", "#ef5b7b", "#9b6bff"];
 </script>
 
 <template>
-  <el-card>
-    <div style="display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; align-items: center">
-      <el-input v-model="stepsText" placeholder="comma separated screens/events, in order" style="flex: 1; min-width: 280px" @keyup.enter="load" />
+  <el-card style="margin-bottom: 16px">
+    <div class="presets">
+      <span class="muted small">Templates</span>
+      <button v-for="p in presets" :key="p.name" class="chip" @click="steps = [...p.steps]">{{ p.name }}</button>
+    </div>
+    <div class="builder">
+      <el-select v-model="steps" multiple filterable allow-create default-first-option collapse-tags-tooltip :max-collapse-tags="8"
+        placeholder="Pick or type events/screens, in order" style="flex: 1; min-width: 300px">
+        <el-option v-for="o in options" :key="o" :value="o" :label="o" />
+      </el-select>
       <el-switch v-model="ordered" active-text="In order" inactive-text="Any order" />
-      <el-select v-if="ordered" v-model="windowHours" style="width: 170px">
+      <el-select v-if="ordered" v-model="windowHours" style="width: 150px">
         <el-option :value="1" label="Within 1 hour" /><el-option :value="24" label="Within 1 day" /><el-option :value="168" label="Within 7 days" /><el-option :value="720" label="Within 30 days" />
       </el-select>
-      <el-button type="primary" @click="load">Update</el-button>
     </div>
-    <Chart :option="option" :height="Math.max(160, funnel.length * 48)" />
-    <el-table :data="funnel" size="small" style="margin-top: 8px">
-      <el-table-column prop="step" label="#" width="50" /><el-table-column prop="name" label="Step" />
-      <el-table-column prop="users" label="Users" width="90" />
-      <el-table-column label="From previous" width="130"><template #default="{ $index }">{{ stepPct($index) }}</template></el-table-column>
-      <el-table-column label="From first" width="110"><template #default="{ $index }">{{ totalPct($index) }}</template></el-table-column>
-    </el-table>
-    <p class="hint">Steps can be event names or screen names. “In order” counts a user at step N only if they did every earlier step first, within the chosen time of step 1.</p>
+  </el-card>
+
+  <el-card v-loading="loading">
+    <template #header>
+      <div class="card-head">
+        <span class="grow">Conversion funnel</span>
+        <span v-if="overall != null" class="overall">{{ overall }}% overall conversion</span>
+      </div>
+    </template>
+    <el-empty v-if="steps.length < 2" description="Add at least two steps" :image-size="64" />
+    <div v-else class="steps">
+      <div v-for="r in rows" :key="r.name + r.i" class="step">
+        <div class="meta">
+          <span class="idx">{{ r.i + 1 }}</span>
+          <span class="nm">{{ r.name }}</span>
+          <span class="us"><b>{{ r.users }}</b> users</span>
+        </div>
+        <div class="track"><div class="bar" :style="{ width: r.width + '%', background: hues[r.i % hues.length] }" /></div>
+        <div class="foot">
+          <span>{{ r.fromFirst }}% of first step</span>
+          <span v-if="r.i" :class="{ bad: r.fromPrev < 40 }">{{ r.fromPrev }}% from previous · <b>{{ r.lost }}</b> dropped</span>
+        </div>
+      </div>
+    </div>
+    <div v-if="worst && worst.lost > 0" class="insight">
+      <b>Biggest drop:</b> {{ worst.fromPrev }}% continue from the previous step to <code>{{ worst.name }}</code>, {{ worst.lost }} users leave there.
+    </div>
+    <p class="hint">Steps can be event or screen names. “In order” counts a user at step N only if they did every earlier step first, within the chosen time of step 1.</p>
   </el-card>
 </template>
+
+<style scoped>
+.small { font-size: 12px; }
+.presets { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.chip { border: 1px solid var(--sh-border); background: var(--sh-card); color: var(--sh-text); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.chip:hover { border-color: var(--sh-accent); color: var(--sh-accent); }
+.builder { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.overall { font-size: 13px; font-weight: 600; color: #0f9f7e; background: rgba(22, 179, 148, .12); padding: 3px 10px; border-radius: 999px; }
+.steps { display: flex; flex-direction: column; gap: 18px; }
+.meta { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; font-size: 14px; }
+.idx { width: 22px; height: 22px; border-radius: 7px; background: var(--sh-hover); display: grid; place-items: center; font-size: 12px; font-weight: 600; color: var(--sh-muted); }
+.nm { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.us { color: var(--sh-muted); font-variant-numeric: tabular-nums; }
+.us b { color: var(--sh-text); font-size: 16px; }
+.track { height: 34px; background: var(--sh-hover); border-radius: 9px; overflow: hidden; }
+.bar { height: 100%; border-radius: 9px; transition: width .5s cubic-bezier(.2, .8, .2, 1); }
+.foot { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--sh-muted); margin-top: 5px; }
+.foot .bad { color: #e0436a; }
+.insight { margin-top: 20px; padding: 12px 14px; border-radius: 10px; background: var(--sh-accent-soft); font-size: 13px; }
+</style>

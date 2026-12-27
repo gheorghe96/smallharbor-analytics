@@ -55,15 +55,15 @@ watch([q, country], () => { clearTimeout(t); t = setTimeout(() => { page.value =
     </div>
     <el-table :data="users" size="small" @row-click="(r: any) => router.push(`/apps/${id}/users/${r.user_id}`)" style="cursor: pointer">
       <el-table-column label="User" min-width="150"><template #default="{ row }">
-        <code>{{ short(row.user_id) }}</code><span v-if="row.external_id" style="color: #909399"> · {{ row.external_id }}</span>
+        <code>{{ short(row.user_id) }}</code><span v-if="row.external_id" style="color: var(--sh-muted)"> · {{ row.external_id }}</span>
       </template></el-table-column>
-      <el-table-column label="Last seen" width="115"><template #default="{ row }">{{ rel(row.last_seen) }}</template></el-table-column>
-      <el-table-column label="First seen" width="110"><template #default="{ row }">{{ new Date(row.first_seen).toLocaleDateString() }}</template></el-table-column>
-      <el-table-column prop="platform" label="OS" width="80" />
-      <el-table-column prop="app_version" label="Version" width="85" />
-      <el-table-column prop="country" label="Country" width="80" />
-      <el-table-column prop="session_count" label="Sessions" width="85" />
-      <el-table-column label="Revenue" width="95"><template #default="{ row }"><b v-if="row.revenue_usd > 0">{{ money(row.revenue_usd) }}</b><span v-else style="color: #c0c4cc">–</span></template></el-table-column>
+      <el-table-column label="Last seen" width="100"><template #default="{ row }">{{ rel(row.last_seen) }}</template></el-table-column>
+      <el-table-column label="First seen" width="100"><template #default="{ row }">{{ new Date(row.first_seen).toLocaleDateString() }}</template></el-table-column>
+      <el-table-column prop="platform" label="OS" width="72" />
+      <el-table-column prop="app_version" label="Version" width="78" />
+      <el-table-column prop="country" label="Country" width="78" />
+      <el-table-column prop="session_count" label="Sessions" width="82" />
+      <el-table-column label="Revenue" width="88"><template #default="{ row }"><b v-if="row.revenue_usd > 0">{{ money(row.revenue_usd) }}</b><span v-else style="color: var(--sh-muted)">–</span></template></el-table-column>
     </el-table>
     <el-pagination v-model:current-page="page" :page-size="pageSize" :total="total" layout="prev, pager, next, total" style="margin-top: 12px" />
   </el-card>

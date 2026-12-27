@@ -3,6 +3,7 @@ import { ref, watch, onMounted, computed } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { supabase } from "../supabase";
+import KpiCard from "../components/KpiCard.vue";
 import { rpc, fmtTime, rel, short } from "../api";
 import { env } from "../env";
 
@@ -30,10 +31,10 @@ const tag: Record<string, string> = { recorded: "success", updated: "success", d
 
 <template>
   <div v-if="s" class="kpis">
-    <div class="kpi"><div class="v">{{ s.last_received ? rel(s.last_received) : "never" }}</div><div class="l">Last notification</div></div>
-    <div class="kpi"><div class="v">{{ s.last_24h }}</div><div class="l">Received (24h)</div></div>
-    <div class="kpi"><div class="v" :style="{ color: Number(s.failed_24h) > 0 ? 'var(--el-color-danger)' : undefined }">{{ s.failed_24h }}</div><div class="l">Failed (24h)</div></div>
-    <div class="kpi"><div class="v">{{ s.total }}</div><div class="l">Total logged</div></div>
+    <KpiCard label="Last notification" :value="s.last_received ? rel(s.last_received) : 'never'" />
+    <KpiCard label="Received (24h)" :value="s.last_24h" accent="#16b394" />
+    <KpiCard label="Failed (24h)" :value="s.failed_24h" :bad-up="true" accent="#ef5b7b" :sub="Number(s.failed_24h) > 0 ? 'needs attention' : 'all good'" />
+    <KpiCard label="Total logged" :value="s.total" accent="#8a94a6" />
   </div>
 
   <el-card style="margin-bottom: 16px" header="App Store Server Notifications URL">

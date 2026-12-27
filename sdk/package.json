@@ -1,6 +1,6 @@
 {
   "name": "@smallharbor/analytics",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Lightweight first-party analytics for React Native and Expo: anonymous user ID, sessions, screens and custom events.",
   "license": "MIT",
   "main": "./dist/index.js",

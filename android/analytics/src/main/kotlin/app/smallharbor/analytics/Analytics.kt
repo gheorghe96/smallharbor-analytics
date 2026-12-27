@@ -79,6 +79,8 @@ object Analytics {
     @JvmStatic fun refund(info: PurchaseInfo) = run { it.track("refund", info.toProperties()) }
     /** Subscription cancelled (auto-renew turned off). Counts as zero revenue. */
     @JvmStatic fun cancelSubscription(info: PurchaseInfo) = run { it.track("cancel", info.toProperties()) }
+    /** Marks a subscription expired right away (the app saw the store report it as ended). Safe to repeat. */
+    @JvmStatic fun subscriptionExpired(info: PurchaseInfo) = run { it.track("subscription_expired", info.toProperties()) }
     /** Refreshes the subscription row without counting revenue (existing subscriber seen on first install of the SDK). */
     @JvmStatic @JvmOverloads fun subscriptionSync(info: PurchaseInfo, startedAtMillis: Long? = null) =
         run { it.track("subscription_sync", info.toProperties() + (startedAtMillis?.let { m -> mapOf("startedAt" to iso(m)) } ?: emptyMap())) }

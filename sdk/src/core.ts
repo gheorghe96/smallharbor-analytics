@@ -244,7 +244,7 @@ export interface PurchaseInfo {
   /** Any extra properties (kept on the event). */
   props?: Props;
 }
-type PurchaseKind = "purchase" | "renewal" | "trial_started" | "refund" | "cancel" | "subscription_sync";
+type PurchaseKind = "purchase" | "renewal" | "trial_started" | "refund" | "cancel" | "subscription_sync" | "subscription_expired";
 function money(kind: PurchaseKind, info: PurchaseInfo): void {
   if (!info?.productId) return;
   const { productId, amount, currency, transactionId, period, props, originalTransactionId, expiresAt, autoRenew } = info;
@@ -264,6 +264,9 @@ export function trialStarted(info: PurchaseInfo): void { money("trial_started", 
 export function refund(info: PurchaseInfo): void { money("refund", info); }
 /** Subscription cancelled (auto-renew turned off). Zero amount. */
 export function cancelSubscription(info: PurchaseInfo): void { money("cancel", info); }
+
+/** Marks a subscription expired right away (the app saw the store report it as ended). Safe to repeat. */
+export function subscriptionExpired(info: PurchaseInfo): void { money("subscription_expired", info); }
 
 /** Refreshes the subscription row without counting revenue (existing subscriber seen when the SDK is first added). */
 export function subscriptionSync(info: PurchaseInfo, startedAt?: Date | string): void {

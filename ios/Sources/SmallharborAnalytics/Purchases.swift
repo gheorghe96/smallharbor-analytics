@@ -69,6 +69,13 @@ public extension Analytics {
     static func record(_ transaction: Transaction) {
         Task.detached { await StoreKitTracker.shared.process(transaction) }
     }
+
+    /// Reports subscriptions that have ended: for each product id, looks at the latest transaction and, if it is an
+    /// auto-renewable subscription whose end date has passed (and was not refunded), tells the backend so the
+    /// dashboard shows it as expired immediately. Call it at launch and after `Transaction.currentEntitlements`.
+    static func checkExpirations(productIDs: [String]) {
+        Task.detached { await StoreKitTracker.shared.checkExpirations(productIDs: productIDs) }
+    }
 }
 
 @available(iOS 15.0, macOS 12.0, tvOS 15.0, *)
@@ -102,6 +109,18 @@ final class StoreKitTracker: @unchecked Sendable {
         seen.append(key)
         defaults.set(Array(seen.suffix(500)), forKey: seenKey)
         return true
+    }
+
+    func checkExpirations(productIDs: [String]) async {
+        for id in productIDs {
+            guard let result = await Transaction.latest(for: id), case .verified(let t) = result,
+                  t.productType == .autoRenewable, t.revocationDate == nil,
+                  let end = t.expirationDate, end < Date(),
+                  firstTime("\(t.id):expired") else { continue }
+            Analytics.subscriptionExpired(PurchaseInfo(
+                productId: t.productID, transactionId: String(t.id),
+                originalTransactionId: String(t.originalID), expiresAt: end, autoRenew: false))
+        }
     }
 
     func process(_ t: Transaction) async {

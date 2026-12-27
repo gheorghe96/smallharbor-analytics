@@ -20,6 +20,8 @@ const router = useRouter();
 const app = ref<any>(null);
 const days = ref(Number(localStorage.getItem("sh-days")) || 30);
 const tab = ref(localStorage.getItem("sh-tab") || "overview");
+const collapsed = ref(localStorage.getItem("sh-side") === "1");
+watch(collapsed, (c) => localStorage.setItem("sh-side", c ? "1" : "0"));
 
 type Item = { key: string; label: string; icon: string; comp?: Component; range?: boolean };
 const groups: { title: string; items: Item[] }[] = [
@@ -58,22 +60,29 @@ async function remove() {
 </script>
 
 <template>
-  <div v-if="app" class="shell">
+  <div v-if="app" class="shell" :class="{ collapsed }">
     <aside class="side">
-      <button class="back" @click="router.push('/')">← All apps</button>
-      <div class="app-id">
+      <button class="back" :title="collapsed ? 'All apps' : ''" @click="router.push('/')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7" /></svg>
+        <span class="lbl">All apps</span>
+      </button>
+      <div class="app-id" :title="collapsed ? app.name : ''">
         <div class="avatar">{{ app.name.slice(0, 1).toUpperCase() }}</div>
-        <div><b>{{ app.name }}</b><div class="muted small">{{ env === "debug" ? "Debug data" : "Production data" }}</div></div>
+        <div class="lbl"><b>{{ app.name }}</b><div class="muted small">{{ env === "debug" ? "Debug data" : "Production data" }}</div></div>
       </div>
       <nav>
         <template v-for="g in groups" :key="g.title">
-          <div class="group">{{ g.title }}</div>
-          <a v-for="i in g.items" :key="i.key" :class="{ on: tab === i.key }" @click="tab = i.key">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path :d="i.icon" /></svg>
-            {{ i.label }}
+          <div class="group"><span class="lbl">{{ g.title }}</span></div>
+          <a v-for="i in g.items" :key="i.key" :class="{ on: tab === i.key }" :title="collapsed ? i.label : ''" @click="tab = i.key">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path :d="i.icon" /></svg>
+            <span class="lbl">{{ i.label }}</span>
           </a>
         </template>
       </nav>
+      <button class="toggle" :title="collapsed ? 'Expand sidebar' : 'Collapse sidebar'" @click="collapsed = !collapsed">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :style="{ transform: collapsed ? 'rotate(180deg)' : 'none' }"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5" /></svg>
+        <span class="lbl">Collapse</span>
+      </button>
     </aside>
 
     <section class="content">
@@ -102,24 +111,39 @@ async function remove() {
 </template>
 
 <style scoped>
-.shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 28px; max-width: 1360px; margin: 0 auto; align-items: start; }
-.side { position: sticky; top: 80px; }
-.back { background: none; border: none; color: var(--sh-muted); font: inherit; font-size: 13px; cursor: pointer; padding: 0; margin-bottom: 14px; }
-.back:hover { color: var(--sh-text); }
-.app-id { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; padding: 10px; background: var(--sh-card); border: 1px solid var(--sh-border); border-radius: 12px; }
-.avatar { width: 34px; height: 34px; border-radius: 10px; background: var(--sh-accent); color: #fff; display: grid; place-items: center; font-weight: 700; }
+.shell { --w: 244px; padding-left: var(--w); transition: padding-left .2s ease; }
+.shell.collapsed { --w: 68px; }
+.side { position: fixed; top: 56px; left: 0; bottom: 0; width: var(--w); z-index: 10; box-sizing: border-box; padding: 14px 12px; display: flex; flex-direction: column;
+  background: var(--sh-card); border-right: 1px solid var(--sh-border); overflow-y: auto; overflow-x: hidden; transition: width .2s ease; }
+.back { display: flex; align-items: center; gap: 10px; background: none; border: none; color: var(--sh-muted); font: inherit; font-size: 13px; cursor: pointer; padding: 6px 10px; margin-bottom: 10px; border-radius: 9px; text-align: left; }
+.back:hover { color: var(--sh-text); background: var(--sh-hover); }
+.app-id { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 8px 10px; border-radius: 12px; background: var(--sh-hover); white-space: nowrap; }
+.avatar { width: 32px; height: 32px; flex: none; border-radius: 10px; background: var(--sh-accent); color: #fff; display: grid; place-items: center; font-weight: 700; }
 .small { font-size: 11.5px; }
-nav a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; color: var(--sh-muted); font-size: 13.5px; font-weight: 500; cursor: pointer; user-select: none; }
+nav { flex: 1; }
+nav a { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 9px; color: var(--sh-muted); font-size: 13.5px; font-weight: 500; cursor: pointer; user-select: none; white-space: nowrap; }
+nav a svg, .back svg, .toggle svg { flex: none; }
 nav a:hover { background: var(--sh-hover); color: var(--sh-text); }
 nav a.on { background: var(--sh-accent-soft); color: var(--sh-accent); }
-.group { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--sh-muted); margin: 16px 10px 6px; font-weight: 600; opacity: .8; }
+.group { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--sh-muted); margin: 16px 10px 6px; font-weight: 600; opacity: .8; white-space: nowrap; height: 14px; }
+.toggle { display: flex; align-items: center; gap: 12px; background: none; border: none; color: var(--sh-muted); font: inherit; font-size: 13px; cursor: pointer; padding: 9px 10px; border-radius: 9px; margin-top: 8px; border-top: 1px solid var(--sh-border); border-radius: 0 0 9px 9px; }
+.toggle:hover { color: var(--sh-text); background: var(--sh-hover); }
 .toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
-.content { min-width: 0; }
+.content { min-width: 0; max-width: 1360px; margin: 0 auto; }
+
+/* collapsed: icons only; labels hidden, group titles become hairlines */
+.collapsed .lbl { display: none; }
+.collapsed .group { height: 0; margin: 12px 8px; border-top: 1px solid var(--sh-border); }
+.collapsed nav a, .collapsed .back, .collapsed .toggle { justify-content: center; padding-left: 0; padding-right: 0; }
+.collapsed .app-id { justify-content: center; padding: 8px 0; background: none; }
+
 @media (max-width: 900px) {
-  .shell { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .side { position: static; }
-  .app-id, .group, .back { display: none; }
-  nav { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 4px; }
+  .shell, .shell.collapsed { padding-left: 0; }
+  .side { position: static; width: auto; padding: 0 0 4px; background: none; border: none; overflow: visible; }
+  .app-id, .group, .back, .toggle { display: none; }
+  nav { display: flex; gap: 4px; overflow-x: auto; }
   nav a { white-space: nowrap; }
+  .collapsed .lbl { display: inline; }
+  .collapsed nav a { justify-content: flex-start; padding: 9px 10px; }
 }
 </style>

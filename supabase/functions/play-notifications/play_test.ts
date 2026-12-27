@@ -1,6 +1,6 @@
 // deno test --allow-all
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { amountOf, mapSubscription, periodOf, productOf, toIso, userOf } from "./map.ts";
+import { amountOf, mapSubscription, mapVoided, periodOf, productOf, toIso, userOf } from "./map.ts";
 import { signAssertion } from "./google.ts";
 
 Deno.test("notification types map to the right operation", () => {
@@ -14,6 +14,15 @@ Deno.test("notification types map to the right operation", () => {
   assertEquals(mapSubscription(7), { op: "state", action: "auto_renew_on" });
   assertEquals(mapSubscription(5), { op: "ignore", why: "SUBSCRIPTION_ON_HOLD" });
   assertEquals(mapSubscription(99), { op: "ignore", why: "type_99" });
+});
+
+Deno.test("voided purchases: only full refunds of one-time products are acted on", () => {
+  assertEquals(mapVoided({ productType: 2, refundType: 1, orderId: "GPA.1111-2222-3333-44444" }), { op: "refund_onetime", orderId: "GPA.1111-2222-3333-44444" });
+  assertEquals(mapVoided({ productType: "2", orderId: " GPA.1 " }), { op: "refund_onetime", orderId: "GPA.1" });
+  assertEquals(mapVoided({ productType: 1, orderId: "GPA.x" }).op, "ignore");   // subscriptions: SUBSCRIPTION_REVOKED covers it
+  assertEquals(mapVoided({ productType: 2, refundType: 2, orderId: "GPA.x" }), { op: "ignore", why: "partial (quantity) refund" });
+  assertEquals(mapVoided({ productType: 2 }), { op: "ignore", why: "no order id" });
+  assertEquals(mapVoided({}).op, "ignore");
 });
 
 Deno.test("price, product, period and user come out of a purchase", () => {

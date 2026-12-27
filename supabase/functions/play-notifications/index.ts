@@ -3,10 +3,11 @@
 // Real-time developer notifications. A notification only carries the purchase token, so we ask the Google Play
 // Developer API (service account in the PLAY_SERVICE_ACCOUNT_JSON secret) what the purchase looks like now, then record it
 // with the same database functions the App Store path uses. Keeps Android subscriptions (renewed, cancelled, expired,
-// refunded) current even when nobody opens the app. Subscriptions only; one-time products (lifetime) are not handled yet.
+// refunded) current even when nobody opens the app. Refunds of one-time products (lifetime) arrive as voided-purchase notifications.
+// A lifetime purchase itself is reported by the app only; its refund is matched to that purchase by order id.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { getSubscription } from "./google.ts";
-import { amountOf, mapSubscription, periodOf, productOf, SUBSCRIPTION_TYPES, toIso, userOf } from "./map.ts";
+import { amountOf, mapSubscription, mapVoided, periodOf, productOf, SUBSCRIPTION_TYPES, toIso, userOf } from "./map.ts";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -63,9 +64,41 @@ Deno.serve(async (req) => {
       await log(app.id, { ...info, type: "TEST", result: "ignored", detail: "test notification" });
       return json(200, { ok: "test" });
     }
+    const vp = note.voidedPurchaseNotification;
+    if (vp) {
+      // A refunded or charged-back purchase. For one-time products (lifetime) there is no REVOKED notification, so this is the
+      // only signal. The purchase is matched by Google's order id, which is what the app reports as the transaction id.
+      info.type = "VOIDED_PURCHASE";
+      const act = mapVoided(vp);
+      if (act.op === "ignore") {
+        await log(app.id, { ...info, result: "ignored", detail: act.why });
+        return json(200, { ignored: act.why });
+      }
+      info.txn = act.orderId; info.orig = act.orderId;
+      const { data: orig, error: oerr } = await db.from("analytics_purchases")
+        .select("user_id,product_id,amount,currency,period")
+        .eq("app_id", app.id).eq("environment", ENV).eq("kind", "purchase").eq("transaction_id", act.orderId).maybeSingle();
+      if (oerr) throw oerr;
+      if (!orig) {
+        // Never reported by the app (or reported under another id): nothing to subtract.
+        await log(app.id, { ...info, result: "ignored", detail: "no recorded purchase for this order" });
+        return json(200, { ignored: "unknown_order" });
+      }
+      info.user = orig.user_id; info.product = orig.product_id ?? undefined;
+      const when = note.eventTimeMillis ? new Date(Number(note.eventTimeMillis)).toISOString() : new Date().toISOString();
+      const { data: isNew, error } = await db.rpc("analytics_record_purchase", {
+        p_app: app.id, p_user: orig.user_id, p_env: ENV, p_kind: "refund", p_product: orig.product_id,
+        p_amount: Number(orig.amount), p_currency: orig.currency, p_period: orig.period ?? "lifetime",
+        p_txn: act.orderId, p_source: "play", p_ts: when, p_original_txn: act.orderId, p_expires: null, p_auto_renew: null,
+      });
+      if (error) throw error;
+      await log(app.id, { ...info, result: isNew ? "recorded" : "duplicate", detail: "refund (one-time)" });
+      return json(200, { ok: "refund", new: isNew });
+    }
+
     const sn = note.subscriptionNotification;
     if (!sn?.purchaseToken) {
-      const what = note.oneTimeProductNotification ? "ONE_TIME_PRODUCT" : note.voidedPurchaseNotification ? "VOIDED_PURCHASE" : "OTHER";
+      const what = note.oneTimeProductNotification ? "ONE_TIME_PRODUCT" : "OTHER";
       await log(app.id, { ...info, type: what, result: "ignored", detail: "not a subscription notification" });
       return json(200, { ignored: what });
     }

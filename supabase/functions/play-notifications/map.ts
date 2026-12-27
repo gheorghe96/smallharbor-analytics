@@ -38,6 +38,21 @@ export function mapSubscription(type: number): Op {
   }
 }
 
+export type Voided = { op: "refund_onetime"; orderId: string } | { op: "ignore"; why: string };
+
+/**
+ * VoidedPurchaseNotification: { purchaseToken, orderId, productType (1 = subscription, 2 = one-time), refundType (1 = full, 2 = quantity-based partial) }.
+ * Subscriptions are already refunded through SUBSCRIPTION_REVOKED, so only one-time products (lifetime) are acted on here.
+ */
+export function mapVoided(v: { orderId?: unknown; productType?: unknown; refundType?: unknown }): Voided {
+  if (Number(v.productType) === 1) return { op: "ignore", why: "subscription refund is handled by SUBSCRIPTION_REVOKED" };
+  if (Number(v.productType) !== 2) return { op: "ignore", why: `product type ${v.productType}` };
+  if (Number(v.refundType) === 2) return { op: "ignore", why: "partial (quantity) refund" };
+  const orderId = typeof v.orderId === "string" ? v.orderId.trim() : "";
+  if (!orderId) return { op: "ignore", why: "no order id" };
+  return { op: "refund_onetime", orderId };
+}
+
 export const toIso = (s?: string): string | null => {
   const t = s ? Date.parse(s) : NaN;
   return Number.isFinite(t) ? new Date(t).toISOString() : null;

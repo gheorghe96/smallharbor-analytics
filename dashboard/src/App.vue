@@ -14,7 +14,7 @@ async function signOut() { await supabase.auth.signOut(); router.push("/login");
 </script>
 
 <template>
-  <header v-if="email" class="bar">
+  <header v-if="email" class="topbar">
     <router-link to="/" class="brand">
       <span class="logo">⚓</span><span>Smallharbor</span><span class="light">Analytics</span>
     </router-link>
@@ -30,13 +30,13 @@ async function signOut() { await supabase.auth.signOut(); router.push("/login");
 </template>
 
 <style>
-.bar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 24px; background: color-mix(in srgb, var(--sh-card) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--sh-border); }
+.topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 24px; background: color-mix(in srgb, var(--sh-card) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--sh-border); }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; color: var(--sh-text); text-decoration: none; letter-spacing: -.01em; }
 .brand .logo { width: 28px; height: 28px; display: grid; place-items: center; background: var(--sh-accent); color: #fff; border-radius: 8px; font-size: 15px; }
 .brand .light { color: var(--sh-muted); font-weight: 500; }
 .spacer { flex: 1; }
 .who { color: var(--sh-muted); font-size: 13px; }
-@media (max-width: 640px) { .who, .brand .light { display: none; } .bar { padding: 0 14px; } }
+@media (max-width: 640px) { .who, .brand .light { display: none; } .topbar { padding: 0 14px; } }
 .icon-btn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; border: 1px solid var(--sh-border); background: var(--sh-card); color: var(--sh-muted); cursor: pointer; }
 .icon-btn:hover { color: var(--sh-text); background: var(--sh-hover); }
 .main { padding: 24px; min-height: calc(100vh - 56px); box-sizing: border-box; }

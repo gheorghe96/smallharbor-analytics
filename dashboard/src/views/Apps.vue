@@ -4,6 +4,7 @@ import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { supabase } from "../supabase";
 import { rpc, money, rel, short, kindTag, compact } from "../api";
+import { deleteApp } from "../deleteApp";
 import StatCard from "../components/StatCard.vue";
 import SetupGuide from "../components/SetupGuide.vue";
 import { env } from "../env";
@@ -53,6 +54,9 @@ async function create() {
   const { data, error } = await supabase.from("analytics_apps").insert({ name: name.value.trim() }).select().single();
   if (error) return ElMessage.error(error.message);
   created.value = data; name.value = ""; await load();
+}
+async function removeApp(a: any) {
+  if (await deleteApp(a, Number(stats.value[a.id]?.total_users ?? 0))) await load();
 }
 function close() { dialog.value = false; created.value = null; }
 const num = (v: unknown) => Number(v ?? 0);
@@ -115,6 +119,9 @@ onMounted(load);
         <div class="app-top">
           <div class="avatar" :style="{ background: `hsl(${hue(a.name)} 70% 55%)` }">{{ a.name.slice(0, 1).toUpperCase() }}</div>
           <div class="app-name">{{ a.name }}<div class="key">{{ a.bundle_id || a.app_key }}</div></div>
+          <button class="del" title="Delete app" @click.stop="removeApp(a)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" /></svg>
+          </button>
         </div>
         <div v-if="stats[a.id]" class="nums">
           <div><b>{{ stats[a.id].total_users }}</b><span>users</span></div>
@@ -177,7 +184,11 @@ onMounted(load);
 .app:hover { border-color: var(--sh-accent); transform: translateY(-2px); box-shadow: 0 10px 30px rgba(16, 24, 40, .08); }
 .app-top { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
 .avatar { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 18px; }
-.app-name { font-weight: 650; font-size: 16px; min-width: 0; }
+.app-name { font-weight: 650; font-size: 16px; min-width: 0; flex: 1; }
+.del { margin-left: auto; width: 30px; height: 30px; display: grid; place-items: center; border: none; background: none; color: var(--sh-muted); border-radius: 8px; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.app:hover .del, .del:focus-visible { opacity: 1; }
+.del:hover { color: #e0436a; background: rgba(239, 91, 123, .12); }
+@media (hover: none) { .del { opacity: 1; } }
 .key { font-size: 11.5px; color: var(--sh-muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
 .nums b { display: block; font-size: 19px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }

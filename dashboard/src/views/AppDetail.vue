@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, type Component } from "vue";
 import { useRouter } from "vue-router";
-import { ElMessage, ElMessageBox } from "element-plus";
 import { supabase } from "../supabase";
+import { deleteApp } from "../deleteApp";
 import SetupGuide from "../components/SetupGuide.vue";
 import OverviewTab from "../tabs/OverviewTab.vue";
 import RevenueTab from "../tabs/RevenueTab.vue";
@@ -52,10 +52,7 @@ watch(tab, (t) => localStorage.setItem("sh-tab", t));
 watch(days, (d) => localStorage.setItem("sh-days", String(d)));
 
 async function remove() {
-  await ElMessageBox.confirm(`Delete "${app.value.name}" and ALL its users, events and purchases? This cannot be undone.`, "Delete app", { type: "warning" });
-  const { error } = await supabase.from("analytics_apps").delete().eq("id", props.id);
-  if (error) return ElMessage.error(error.message);
-  router.push("/");
+  if (await deleteApp(app.value)) router.push("/");
 }
 </script>
 

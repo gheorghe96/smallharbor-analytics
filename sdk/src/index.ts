@@ -1,5 +1,5 @@
 export {
-  init, track, screen, setUserProperties, identify, purchase, renewal, trialStarted, refund, cancelSubscription, flush, getUserId,
+  init, track, screen, setUserProperties, identify, purchase, renewal, trialStarted, refund, cancelSubscription, subscriptionSync, flush, getUserId,
   optOut, optIn, reset, shutdown, createNavigationTracker,
 } from "./core";
 export type { InitOptions, KeyValueStorage, PurchaseInfo } from "./core";

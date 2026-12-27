@@ -77,6 +77,13 @@ public enum Analytics {
     public static func refund(_ info: PurchaseInfo) { run { $0.track(PurchaseKind.refund.rawValue, info.properties) } }
     /// Subscription cancelled (auto-renew turned off). Counts as zero revenue.
     public static func cancelSubscription(_ info: PurchaseInfo) { run { $0.track(PurchaseKind.cancel.rawValue, info.properties) } }
+    /// Brings the subscription row up to date without counting revenue: for an existing subscription seen when
+    /// the SDK is first added (or re-synced). `startedAt` is when the subscription originally began.
+    public static func subscriptionSync(_ info: PurchaseInfo, startedAt: Date? = nil) {
+        var p = info.properties
+        if let startedAt { p["startedAt"] = .string(ISO8601DateFormatter().string(from: startedAt)) }
+        run { $0.track("subscription_sync", p) }
+    }
 
     /// Attach properties to the user profile (merged and persisted).
     public static func setUserProperties(_ properties: AnalyticsProperties) {

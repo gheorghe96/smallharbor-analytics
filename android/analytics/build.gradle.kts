@@ -32,7 +32,7 @@ afterEvaluate {
                 from(components["release"])
                 groupId = "app.smallharbor"
                 artifactId = "analytics"
-                version = "0.2.0"
+                version = "0.3.0"
             }
         }
     }

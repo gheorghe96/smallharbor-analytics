@@ -16,13 +16,24 @@ public struct PurchaseInfo: Sendable {
     public var transactionId: String?
     /// "week" | "month" | "year" | "lifetime" | "consumable" or your own label.
     public var period: String?
+    /// Subscriptions: the id of the first transaction of this subscription (StoreKit `originalID`).
+    /// Every renewal carries the same one, which is how renewals are tied to one subscription row.
+    public var originalTransactionId: String?
+    /// Subscriptions: when the paid-for period ends. The backend expires the subscription after this date.
+    public var expiresAt: Date?
+    /// Subscriptions: whether it renews automatically (false = the user cancelled but it is still active until `expiresAt`).
+    public var autoRenew: Bool?
     /// Extra properties kept on the event.
     public var extra: AnalyticsProperties
 
     public init(productId: String, amount: Double = 0, currency: String = "USD",
-                transactionId: String? = nil, period: String? = nil, extra: AnalyticsProperties = [:]) {
+                transactionId: String? = nil, period: String? = nil,
+                originalTransactionId: String? = nil, expiresAt: Date? = nil, autoRenew: Bool? = nil,
+                extra: AnalyticsProperties = [:]) {
         self.productId = productId; self.amount = amount; self.currency = currency
-        self.transactionId = transactionId; self.period = period; self.extra = extra
+        self.transactionId = transactionId; self.period = period
+        self.originalTransactionId = originalTransactionId; self.expiresAt = expiresAt; self.autoRenew = autoRenew
+        self.extra = extra
     }
 
     var properties: AnalyticsProperties {
@@ -32,6 +43,9 @@ public struct PurchaseInfo: Sendable {
         p["currency"] = .string(currency)
         if let transactionId { p["transactionId"] = .string(transactionId) }
         if let period { p["period"] = .string(period) }
+        if let originalTransactionId { p["originalTransactionId"] = .string(originalTransactionId) }
+        if let expiresAt { p["expiresAt"] = .string(ISO8601DateFormatter().string(from: expiresAt)) }
+        if let autoRenew { p["autoRenew"] = .bool(autoRenew) }
         return p
     }
 }
@@ -46,6 +60,15 @@ public extension Analytics {
     /// Don't use it together with RevenueCat's own tracking for the same purchases (duplicates are ignored by
     /// transaction id, but you'd see two sources). Never calls `finish()`; your app stays in control of that.
     static func trackStoreKitTransactions() { StoreKitTracker.shared.start() }
+
+    /// Records one verified StoreKit 2 transaction (purchase, trial, renewal or refund) and keeps the subscription
+    /// row current. Use this instead of `trackStoreKitTransactions()` when your app already listens to
+    /// `Transaction.updates` itself (only one place should consume that stream): call it for each verified
+    /// transaction from `Product.purchase()`, from `Transaction.updates` and from `Transaction.currentEntitlements`
+    /// at launch. Safe to call repeatedly: a transaction is only reported once.
+    static func record(_ transaction: Transaction) {
+        Task.detached { await StoreKitTracker.shared.process(transaction) }
+    }
 }
 
 @available(iOS 15.0, macOS 12.0, tvOS 15.0, *)
@@ -68,22 +91,29 @@ final class StoreKitTracker: @unchecked Sendable {
 
     private func handle(_ result: VerificationResult<Transaction>) {
         guard case .verified(let t) = result else { return }
+        Task.detached { [self] in await process(t) }
+    }
+
+    private func firstTime(_ key: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let defaults = UserDefaults.standard
+        var seen = defaults.stringArray(forKey: seenKey) ?? []
+        guard !seen.contains(key) else { return false }
+        seen.append(key)
+        defaults.set(Array(seen.suffix(500)), forKey: seenKey)
+        return true
+    }
+
+    func process(_ t: Transaction) async {
         let kind: PurchaseKind
         if t.revocationDate != nil { kind = .refund }
         else if t.originalID != t.id { kind = .renewal }
         else if t.offerType == .introductory && (t.price ?? 0) == 0 { kind = .trialStarted }
         else { kind = .purchase }
 
-        let key = "\(t.id):\(kind.rawValue)"
-        let defaults = UserDefaults.standard
-        var seen = defaults.stringArray(forKey: seenKey) ?? []
-        guard !seen.contains(key) else { return }
-        seen.append(key)
-        defaults.set(Array(seen.suffix(500)), forKey: seenKey)
-
         let currency: String?
         if #available(iOS 16.0, macOS 13.0, tvOS 16.0, *) { currency = t.currency?.identifier } else { currency = t.currencyCode }
-        let period: String
+        var period: String
         switch t.productType {
         case .autoRenewable: period = "subscription"
         case .nonConsumable: period = "lifetime"
@@ -91,14 +121,49 @@ final class StoreKitTracker: @unchecked Sendable {
         case .nonRenewable: period = "non_renewing"
         default: period = "other"
         }
-        let info = PurchaseInfo(productId: t.productID, amount: NSDecimalNumber(decimal: t.price ?? 0).doubleValue,
-                                currency: currency ?? "USD", transactionId: String(t.id), period: period)
-        switch kind {
-        case .purchase: Analytics.purchase(info)
-        case .renewal: Analytics.renewal(info)
-        case .trialStarted: Analytics.trialStarted(info)
-        case .refund: Analytics.refund(info)
-        case .cancel: Analytics.cancelSubscription(info)
+        var autoRenew: Bool?
+        if t.productType == .autoRenewable, let product = try? await Product.products(for: [t.productID]).first,
+           let sub = product.subscription {
+            let v = sub.subscriptionPeriod.value
+            switch sub.subscriptionPeriod.unit {
+            case .day: period = v == 7 ? "week" : "\(v)_days"
+            case .week: period = v == 1 ? "week" : "\(v)_weeks"
+            case .month: period = v == 1 ? "month" : (v == 12 ? "year" : "\(v)_months")
+            case .year: period = "year"
+            @unknown default: break
+            }
+            if let statuses = try? await sub.status,
+               let st = statuses.first(where: { $0.transaction.unsafePayloadValue.productID == t.productID }) ?? statuses.first,
+               case .verified(let renewal) = st.renewalInfo {
+                autoRenew = renewal.willAutoRenew
+            }
+        }
+        let info = PurchaseInfo(
+            productId: t.productID, amount: NSDecimalNumber(decimal: t.price ?? 0).doubleValue,
+            currency: currency ?? "USD", transactionId: String(t.id), period: period,
+            originalTransactionId: String(t.originalID), expiresAt: t.expirationDate, autoRenew: autoRenew)
+
+        // The server only accepts event times from the last 7 days. Older transactions (found when the SDK is
+        // first added to an app that already has subscribers) must not be booked as new revenue: they only
+        // create or refresh the subscription row.
+        let recent = t.purchaseDate > Date().addingTimeInterval(-6 * 24 * 3600)
+        if kind != .refund, !recent {
+            if firstTime("\(t.id):sync") { Analytics.subscriptionSync(info, startedAt: t.originalPurchaseDate) }
+            return
+        }
+        if kind == .refund, !recent { return }
+        if firstTime("\(t.id):\(kind.rawValue)") {
+            switch kind {
+            case .purchase: Analytics.purchase(info)
+            case .renewal: Analytics.renewal(info)
+            case .trialStarted: Analytics.trialStarted(info)
+            case .refund: Analytics.refund(info)
+            case .cancel: Analytics.cancelSubscription(info)
+            }
+        }
+        // Auto-renew switched off while still active: one cancel event per subscription.
+        if autoRenew == false, kind != .refund, firstTime("\(t.originalID):cancel") {
+            Analytics.cancelSubscription(info)
         }
     }
 }

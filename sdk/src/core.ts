@@ -235,14 +235,24 @@ export interface PurchaseInfo {
   transactionId?: string;
   /** "week" | "month" | "year" | "lifetime" | "consumable" or your own label. */
   period?: string;
+  /** Subscriptions: id of the first transaction of this subscription (same on every renewal). */
+  originalTransactionId?: string;
+  /** Subscriptions: when the paid period ends (Date or ISO string). The backend expires it after that. */
+  expiresAt?: Date | string;
+  /** Subscriptions: false once cancelled but still active until `expiresAt`. */
+  autoRenew?: boolean;
   /** Any extra properties (kept on the event). */
   props?: Props;
 }
-type PurchaseKind = "purchase" | "renewal" | "trial_started" | "refund" | "cancel";
+type PurchaseKind = "purchase" | "renewal" | "trial_started" | "refund" | "cancel" | "subscription_sync";
 function money(kind: PurchaseKind, info: PurchaseInfo): void {
   if (!info?.productId) return;
-  const { productId, amount, currency, transactionId, period, props } = info;
-  track(kind, { ...props, productId, amount: amount ?? 0, currency: currency ?? "USD", transactionId: transactionId ?? null, period: period ?? null });
+  const { productId, amount, currency, transactionId, period, props, originalTransactionId, expiresAt, autoRenew } = info;
+  track(kind, {
+    ...props, productId, amount: amount ?? 0, currency: currency ?? "USD", transactionId: transactionId ?? null,
+    period: period ?? null, originalTransactionId: originalTransactionId ?? null,
+    expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null, autoRenew: autoRenew ?? null,
+  });
 }
 /** First or one-time purchase (also use for consumables and lifetime unlocks). */
 export function purchase(info: PurchaseInfo): void { money("purchase", info); }
@@ -254,6 +264,11 @@ export function trialStarted(info: PurchaseInfo): void { money("trial_started", 
 export function refund(info: PurchaseInfo): void { money("refund", info); }
 /** Subscription cancelled (auto-renew turned off). Zero amount. */
 export function cancelSubscription(info: PurchaseInfo): void { money("cancel", info); }
+
+/** Refreshes the subscription row without counting revenue (existing subscriber seen when the SDK is first added). */
+export function subscriptionSync(info: PurchaseInfo, startedAt?: Date | string): void {
+  money("subscription_sync", { ...info, props: { ...info.props, startedAt: startedAt ? new Date(startedAt).toISOString() : null } });
+}
 
 /** Link this device's anonymous user to your own account id (e.g. after sign-in). Persisted until reset(). */
 export function identify(accountId: string, props?: Props): void {

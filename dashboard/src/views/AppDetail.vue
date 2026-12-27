@@ -7,6 +7,7 @@ import SetupGuide from "../components/SetupGuide.vue";
 import OverviewTab from "../tabs/OverviewTab.vue";
 import RevenueTab from "../tabs/RevenueTab.vue";
 import SubscriptionsTab from "../tabs/SubscriptionsTab.vue";
+import NotificationsTab from "../tabs/NotificationsTab.vue";
 import RetentionTab from "../tabs/RetentionTab.vue";
 import EventsTab from "../tabs/EventsTab.vue";
 import FunnelTab from "../tabs/FunnelTab.vue";
@@ -51,6 +52,7 @@ async function remove() {
       <el-tab-pane label="Overview" name="overview" lazy><OverviewTab :id="id" :days="days" /></el-tab-pane>
       <el-tab-pane label="Revenue" name="revenue" lazy><RevenueTab :id="id" :days="days" /></el-tab-pane>
       <el-tab-pane label="Subscriptions" name="subscriptions" lazy><SubscriptionsTab :id="id" :days="days" /></el-tab-pane>
+      <el-tab-pane label="Notifications" name="notifications" lazy><NotificationsTab :id="id" :days="days" /></el-tab-pane>
       <el-tab-pane label="Retention" name="retention" lazy><RetentionTab :id="id" :days="days" /></el-tab-pane>
       <el-tab-pane label="Events & screens" name="events" lazy><EventsTab :id="id" :days="days" /></el-tab-pane>
       <el-tab-pane label="Funnel" name="funnel" lazy><FunnelTab :id="id" :days="days" /></el-tab-pane>

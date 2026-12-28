@@ -7,6 +7,7 @@ export const router = createRouter({
   routes: [
     { path: "/login", component: () => import("./views/Login.vue") },
     { path: "/", component: () => import("./views/Apps.vue") },
+    { path: "/docs", component: () => import("./views/Docs.vue") },
     { path: "/apps/:id", component: () => import("./views/AppDetail.vue"), props: true },
     { path: "/:pathMatch(.*)*", redirect: "/" },
     { path: "/apps/:id/users/:userId", component: () => import("./views/UserDetail.vue"), props: true },

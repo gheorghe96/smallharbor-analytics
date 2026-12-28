@@ -1,0 +1,430 @@
+<script setup lang="ts">
+import { ref, computed, onMounted, onBeforeUnmount } from "vue";
+import { INGEST_URL } from "../supabase";
+
+type P = "rn" | "ios" | "android";
+type Code = Partial<Record<P, string>>;
+
+const platform = ref<P>((localStorage.getItem("sh-platform") as P) || "rn");
+const setPlatform = (p: P) => { platform.value = p; localStorage.setItem("sh-platform", p); };
+const platforms: { id: P; label: string }[] = [
+  { id: "rn", label: "React Native / Expo" },
+  { id: "ios", label: "iOS (Swift)" },
+  { id: "android", label: "Android (Kotlin)" },
+];
+const pick = (c: Code) => c[platform.value] ?? "";
+
+const KEY = "shk_YOUR_APP_KEY";
+const ENDPOINT = INGEST_URL;
+const SDK = ENDPOINT.replace("/ingest", "/sdk");
+
+// ------------------------------------------------------------------ code samples
+
+const install: Code = {
+  rn: `npx expo install @react-native-async-storage/async-storage expo-application
+npm install @smallharbor/analytics
+
+# Bare React Native: then run  cd ios && pod install`,
+  ios: `// Xcode: File > Add Package Dependencies... > add the repository URL, product "SmallharborAnalytics".
+// Or in Package.swift:
+.package(url: "git@github.com:gheorghe96/smallharbor-analytics.git", from: "0.3.1")
+
+// Requires iOS 14+ (purchases: iOS 15+). No third-party dependencies.`,
+  android: `// 1. From the SDK repo's android/ folder (once):  ./gradlew :analytics:publishToMavenLocal
+// 2. settings.gradle.kts: add mavenLocal() under dependencyResolutionManagement > repositories
+// 3. app/build.gradle.kts:
+dependencies {
+    implementation("app.smallharbor:analytics:0.3.1")
+}
+// minSdk 26. Purchases bring in Google Play Billing 8 automatically.`,
+};
+
+const init: Code = {
+  rn: `import { init } from "@smallharbor/analytics";
+
+// Once, as early as possible (root layout / index.js)
+init({
+  appKey: "${KEY}",
+  endpoint: "${ENDPOINT}",
+  // debug: true,   // optional, defaults to __DEV__
+});`,
+  ios: `import SmallharborAnalytics
+
+@main struct MyApp: App {
+    init() {
+        Analytics.configure(
+            appKey: "${KEY}",
+            endpoint: "${ENDPOINT}"
+            // debug: true,   // optional, defaults to the DEBUG build flag
+        )
+    }
+    var body: some Scene { WindowGroup { ContentView() } }
+}`,
+  android: `import app.smallharbor.analytics.Analytics
+
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Analytics.configure(
+            this,
+            appKey = "${KEY}",
+            endpoint = "${ENDPOINT}",
+            autoTrackScreens = true,   // a screen_view per Activity; call Analytics.screen() for Compose
+            // debug = true,           // optional, defaults to "is the app debuggable"
+        )
+    }
+}`,
+};
+
+const events: Code = {
+  rn: `import { track, screen, setUserProperties, TrackScreen } from "@smallharbor/analytics";
+
+screen("onboarding_1");                                   // or <TrackScreen name="onboarding_1" />
+track("button_tap", { id: "cta", step: 2, vip: true });   // string | number | boolean | null values
+setUserProperties({ country: "MD", plan: "free" });
+
+// Navigation: React Navigation
+const tracker = createNavigationTracker(navigationRef);
+<NavigationContainer ref={navigationRef} {...tracker}>...</NavigationContainer>
+// Expo Router (root layout)
+\u0069mport { useExpoRouterTracking } from "@smallharbor/analytics/expo-router";
+useExpoRouterTracking();`,
+  ios: `Analytics.screen("onboarding_1")                      // SwiftUI: OnboardingView().trackScreen("onboarding_1")
+Analytics.track("button_tap", ["id": "cta", "step": 2, "vip": true])
+Analytics.setUserProperties(["country": "MD", "plan": "free"])`,
+  android: `Analytics.screen("onboarding_1")
+Analytics.track("button_tap", mapOf("id" to "cta", "step" to 2, "vip" to true))
+Analytics.setUserProperties(mapOf("country" to "MD", "plan" to "free"))`,
+};
+
+const identity: Code = {
+  rn: `import { identify, reset, optOut, optIn, getUserId } from "@smallharbor/analytics";
+
+identify(user.id, { plan: "pro" });   // after sign-in: links the anonymous user to your account id
+await optOut();                        // consent screen: stops collecting and deletes queued events
+await optIn();
+await reset();                         // "delete my data": new anonymous id
+getUserId();                           // the anonymous id (a UUID)
+
+// Start disabled until the user consents:  init({ ..., startOptedOut: true })  then  optIn()`,
+  ios: `Analytics.identify(account.id, ["plan": "pro"])   // after sign-in
+Analytics.optOut()                                   // stops collecting, deletes queued events
+Analytics.optIn()
+Analytics.reset()                                    // new anonymous id
+Analytics.userId                                     // the anonymous id (a UUID)
+
+// Start disabled until the user consents:  Analytics.configure(..., startOptedOut: true)`,
+  android: `Analytics.identify(account.id, mapOf("plan" to "pro"))   // after sign-in
+Analytics.optOut()                                        // stops collecting, deletes queued events
+Analytics.optIn()
+Analytics.reset()                                         // new anonymous id
+Analytics.userId                                          // the anonymous id (a UUID)
+
+// Start disabled until the user consents:  Analytics.configure(..., startOptedOut = true)`,
+};
+
+const revenue: Code = {
+  rn: `import { purchase, trialStarted, renewal, refund, cancelSubscription } from "@smallharbor/analytics";
+
+// Only needed if you do NOT use Store (below); Store reports these for you.
+trialStarted({ productId: "pro_yearly", currency: "EUR", transactionId: tx.id, period: "year" });
+purchase({ productId: "pro_yearly", amount: 29.99, currency: "EUR", transactionId: tx.id, period: "year" });
+renewal({ productId: "pro_yearly", amount: 29.99, currency: "EUR", transactionId: tx.id });
+refund({ productId: "pro_yearly", amount: 29.99, currency: "EUR", transactionId: tx.id });`,
+  ios: `// StoreKit 2 app with your own purchase code: one line reports purchases, trials, renewals and refunds
+Analytics.trackStoreKitTransactions()
+
+// Or report yourself (RevenueCat, StoreKit 1, ...):
+Analytics.purchase(PurchaseInfo(productId: "pro_yearly", amount: 29.99, currency: "EUR", transactionId: txId, period: "year"))
+Analytics.trialStarted(PurchaseInfo(productId: "pro_yearly", currency: "EUR", transactionId: txId))`,
+  android: `// Only needed if you do NOT use Store (below); amount = priceAmountMicros / 1_000_000.0
+Analytics.purchase(PurchaseInfo("pro_yearly", 29.99, "EUR", transactionId = orderId, period = "year"))
+Analytics.trialStarted(PurchaseInfo("pro_yearly", 0.0, "EUR", transactionId = orderId))
+Analytics.renewal(...)   Analytics.refund(...)   Analytics.cancelSubscription(...)`,
+};
+
+const storeStart: Code = {
+  rn: `npx expo install expo-iap        // native store part; needs a development build (not Expo Go)
+// app.json:  "plugins": ["expo-iap"]   then   npx expo prebuild
+
+\u0069mport { init, Store } from "@smallharbor/analytics";
+init({ appKey: "${KEY}", endpoint: "${ENDPOINT}" });
+Store.start().catch(console.warn);   // validates purchases, keeps entitlements fresh`,
+  ios: `import SmallharborAnalytics
+
+Analytics.configure(appKey: "${KEY}", endpoint: "${ENDPOINT}")
+Store.start()                        // validates purchases, keeps entitlements fresh`,
+  android: `Analytics.configure(this, appKey = "${KEY}", endpoint = "${ENDPOINT}")
+Store.start(this)                    // connects to Play Billing, validates purchases, keeps entitlements fresh`,
+};
+
+const storePaywall: Code = {
+  rn: `import { Store, useEntitlement, StoreError } from "@smallharbor/analytics";
+
+const isPro = useEntitlement("pro");                 // hook: instant, offline-safe, updates on renewals/expiry
+const offering = await Store.offerings();            // current offering with live store prices, or null
+offering?.packages.forEach((p) => console.log(p.title, p.displayPrice, p.kind));
+
+try {
+  const r = await Store.purchase(offering!.packages[0]);
+  // r.status: "success" (entitlement really active) | "cancelled" | "pending" (Ask to Buy)
+} catch (e) {
+  if (e instanceof StoreError) console.log(e.code);  // not_active, rejected, network, billing_unavailable, ...
+}`,
+  ios: `@State private var isPro = Store.isEntitled("pro")      // instant, offline-safe
+@State private var offering: Store.Offering?
+
+.task { offering = try? await Store.offerings().current }          // live StoreKit prices
+.task { for await e in Store.entitlementUpdates { isPro = e.isActive("pro") } }
+
+Button("\\(pkg.product.displayName) — \\(pkg.product.displayPrice)") {
+    Task {
+        switch try? await Store.purchase(pkg) {
+        case .success:   break      // entitlement really active
+        case .cancelled: break
+        case .pending:   break      // Ask to Buy; arrives later through entitlementUpdates
+        case nil:        break      // failed (Store.StoreError.notActive, .rejected, .network, ...)
+        }
+    }
+}`,
+  android: `val offering = Store.offerings().current                       // suspend; live Play prices
+val pro by Store.entitlementUpdates.map { it.isActive("pro") }
+    .collectAsState(Store.isEntitled("pro"))                  // instant, offline-safe
+
+offering?.packages?.forEach { pkg ->
+    Button(onClick = { scope.launch {
+        try {
+            when (Store.purchase(activity, pkg)) {
+                is Outcome.Success -> {}     // entitlement really active
+                Outcome.Cancelled  -> {}
+                Outcome.Pending    -> {}     // slow payment; arrives later through entitlementUpdates
+            }
+        } catch (e: StoreException) { /* e.code: NOT_ACTIVE, REJECTED, NETWORK, BILLING_UNAVAILABLE ... */ }
+    } }) { Text("\${pkg.productDetails.name} \${pkg.priceText}") }
+}`,
+};
+
+const storeMore: Code = {
+  rn: `await Store.restore();                 // new phone / reinstall: re-validates what the store says you own
+await Store.refresh();                 // ask the backend for the current entitlements
+await Store.logIn("acct_9f3a…");       // purchases follow YOUR account across devices (use an unguessable id)
+await Store.logOut();                  // forget the account, start a fresh anonymous user
+Store.isEntitled("pro");               // sync read from the cache
+const stop = Store.subscribe((all) => console.log(all.pro?.expiresAt));  // call stop() to unsubscribe`,
+  ios: `_ = try await Store.restore()              // new phone / reinstall
+_ = try await Store.refresh()
+try await Store.logIn("acct_9f3a…")          // purchases follow YOUR account across devices (use an unguessable id)
+Store.logOut()                               // forget the account, start a fresh anonymous user
+Store.isEntitled("pro")                      // sync read from the cache
+let info = Store.entitlements["pro"]         // productId, expiresAt, willRenew, isTrial`,
+  android: `Store.restore()                                 // new phone / reinstall
+Store.refresh()
+Store.logIn("acct_9f3a…")                       // purchases follow YOUR account across devices (use an unguessable id)
+Store.logOut()                                  // forget the account, start a fresh anonymous user
+Store.isEntitled("pro")                         // sync read from the cache
+Store.entitlements["pro"]                       // productId, expiresAt, willRenew, isTrial`,
+};
+
+const serverApi = `# Your own backend can ask "is this user pro?" (public app key; trust comes from the store, not the client)
+curl -X POST ${SDK}/entitlements \\
+  -H 'content-type: application/json' \\
+  -d '{"appKey":"${KEY}","appUserId":"<analytics user id>","environment":"release"}'
+# -> { "entitlements": { "pro": { "active": true, "productId": "pro_yearly",
+#       "expiresAt": "2027-01-01T00:00:00Z", "willRenew": true, "isTrial": false } }, "cacheUntil": "..." }`;
+
+// ------------------------------------------------------------------ page structure
+
+const sections = [
+  { id: "overview", label: "Overview" },
+  { id: "install", label: "1. Install" },
+  { id: "init", label: "2. Initialise" },
+  { id: "events", label: "3. Events & screens" },
+  { id: "identity", label: "4. Users, consent" },
+  { id: "revenue", label: "5. Revenue events" },
+  { id: "purchases", label: "6. Purchases (Store)" },
+  { id: "notifications", label: "7. Store notifications" },
+  { id: "environments", label: "8. Debug vs Release" },
+  { id: "dashboard", label: "9. Dashboard tour" },
+  { id: "trouble", label: "10. Troubleshooting" },
+];
+const active = ref("overview");
+let observer: IntersectionObserver | null = null;
+onMounted(() => {
+  observer = new IntersectionObserver((entries) => {
+    const v = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+    if (v) active.value = v.target.id;
+  }, { rootMargin: "-80px 0px -70% 0px" });
+  sections.forEach((s) => { const el = document.getElementById(s.id); if (el) observer!.observe(el); });
+});
+onBeforeUnmount(() => observer?.disconnect());
+function go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); active.value = id; }
+
+const features = computed(() => [
+  { t: "Product analytics", d: "Anonymous users, sessions, screens, custom events, funnels, retention, live event stream." },
+  { t: "Revenue & subscriptions", d: "Purchases, trials, renewals, refunds, MRR and trial counts. Fed by the app and by Apple / Google server notifications." },
+  { t: "Purchases (\"is this user pro?\")", d: "Offerings, purchase flow, receipt validation on the server and entitlements, so you do not need RevenueCat." },
+]);
+
+const dashTabs = [
+  ["Overview", "Active users (DAU / WAU / MAU), new users, user activity and top events."],
+  ["Events & screens", "Every event and screen with counts and trends; click one to see its properties."],
+  ["Funnels", "Pick steps (events) and see where users drop, e.g. paywall_viewed → purchase_started → purchase_completed. Templates included."],
+  ["Retention", "Retention curve and cohort table."],
+  ["Users", "Search users (filter: paying only); open one to see their sessions, timeline and properties."],
+  ["Live events", "Events as they arrive. Use it to verify an integration."],
+  ["Revenue", "Net revenue (approximate USD), refunds, ARPU, and revenue broken down by product, country, platform, period, currency or app version."],
+  ["Subscriptions", "Trial, active, expired and refunded subscriptions and MRR."],
+  ["Products & offerings", "Define entitlements, store products and the current offering. Changes apply to apps without an update."],
+  ["Store notifications", "Apple / Google server notifications received, and what they changed. Shows the URLs to configure."],
+  ["Setup", "Your app key, endpoint, bundle id, and integration snippets with the key filled in."],
+];
+
+const issues = [
+  ["No events in the dashboard", "Check the Debug / Release switch (top right of the app page): debug builds only show under Debug. Open Live events while using the app. Verify the key and endpoint; set verbose: true / verbose = true to log SDK activity."],
+  ["Store.offerings() returns null", "No offering is marked Current. In Products & offerings create an offering, add packages, and click Make current."],
+  ["purchase throws not_active", "The store returned an old, expired transaction (common with sandbox accounts that already own the product). The user is not charged again; use Restore, or a fresh sandbox account."],
+  ["purchase throws rejected (invalid_signature / wrong_bundle)", "The server only accepts transactions Apple/Google signed for this app. Check the iOS bundle id and Android package name under Products & offerings > Store ids, and test with a real sandbox / license-tester account (Xcode .storekit files work in Debug builds only)."],
+  ["Prices missing for a package", "The store product id in the offering does not exist or is not approved in App Store Connect / Play Console. Android subscriptions use productId:basePlanId."],
+  ["Entitlement stays off after a purchase on Android", "Install the app from the Play internal-testing link (Play Billing does not work for sideloaded builds) and grant the Smallharbor service account access to the app in Play Console."],
+  ["pro turns off while offline", "A paid purchase made offline unlocks locally for up to 24 hours; after that it must reach the server once. Cached entitlements otherwise last until their expiry, at most 7 days."],
+];
+</script>
+
+<template>
+  <div class="docs">
+    <aside class="toc">
+      <div class="toc-title">Documentation</div>
+      <a v-for="s in sections" :key="s.id" :class="{ on: active === s.id }" @click.prevent="go(s.id)" href="#">{{ s.label }}</a>
+    </aside>
+
+    <article class="content">
+      <div class="top">
+        <h1>Smallharbor SDK docs</h1>
+        <el-radio-group :model-value="platform" size="small" @update:model-value="(v: any) => setPlatform(v)">
+          <el-radio-button v-for="t in platforms" :key="t.id" :value="t.id">{{ t.label }}</el-radio-button>
+        </el-radio-group>
+      </div>
+      <p class="lead">Analytics, revenue tracking and in-app purchases for React Native / Expo, iOS and Android apps. Pick your platform above; every example on this page follows it.</p>
+
+      <section id="overview">
+        <h2>Overview</h2>
+        <div class="cards">
+          <div v-for="f in features" :key="f.t" class="card"><b>{{ f.t }}</b><span>{{ f.d }}</span></div>
+        </div>
+        <p>How it works: your app sends events to the <code>ingest</code> endpoint with a public <b>app key</b> (it can only write). The key identifies your project; users are anonymous UUIDs generated on the device. Money and entitlements are never trusted from the app: purchases are verified with Apple's signed transactions and the Google Play API, and kept current by store server notifications.</p>
+        <p class="note">Availability: iOS and Android SDKs are used from the private repository today. The JS package <code>@smallharbor/analytics</code> includes <code>Store</code> from the next version after 0.3.1.</p>
+      </section>
+
+      <section id="install"><h2>1. Install</h2><pre class="code">{{ pick(install) }}</pre></section>
+
+      <section id="init">
+        <h2>2. Initialise</h2>
+        <p>Create an app on the home page to get its key. Initialise once, as early as possible. Events tracked before initialisation finishes are buffered, not lost.</p>
+        <pre class="code">{{ pick(init) }}</pre>
+        <p class="hint">The key is public by design. The SDK keeps a local queue, batches events, retries with back-off when offline and survives restarts.</p>
+      </section>
+
+      <section id="events">
+        <h2>3. Events &amp; screens</h2>
+        <p><b>Screens</b> and <b>events</b> take a name and optional properties (strings, numbers, booleans). Sessions, <code>first_open</code>, <code>app_foreground</code> and <code>app_background</code> are tracked automatically. <b>User properties</b> describe the person (country, plan) and appear on the user page and as filters.</p>
+        <pre class="code">{{ pick(events) }}</pre>
+        <p class="hint">Name events like <code>paywall_viewed</code>, <code>onboarding_completed</code>, snake_case, past tense. Then build a funnel from them in the Funnels tab.</p>
+      </section>
+
+      <section id="identity">
+        <h2>4. Users, identity &amp; consent</h2>
+        <p>Every install gets an anonymous id. Call <b>identify</b> after sign-in to link it to your own account id. <b>optOut</b> stops all collection and deletes unsent events; <b>reset</b> forgets the user and starts a new one.</p>
+        <pre class="code">{{ pick(identity) }}</pre>
+      </section>
+
+      <section id="revenue">
+        <h2>5. Revenue events</h2>
+        <p>If you use <b>Purchases (Store)</b> below, revenue is reported automatically and you can skip this step. If you handle purchases yourself (or with another library), report them so revenue, trials and subscriptions show up. The same transaction id is never counted twice, even if the app and Apple/Google both report it.</p>
+        <pre class="code">{{ pick(revenue) }}</pre>
+      </section>
+
+      <section id="purchases">
+        <h2>6. Purchases (Store): "is this user pro?"</h2>
+        <p>The SDK shows your paywall products, runs the purchase, <b>validates it on the server</b> and gives you an entitlement such as <code>pro</code>. It works offline from a cache, follows the user across devices when you call <code>logIn</code>, and updates on renewals, cancellations and refunds.</p>
+
+        <h3>a) Set up the stores</h3>
+        <ul>
+          <li><b>App Store Connect:</b> create the subscriptions (or a non-consumable for lifetime) and a Sandbox Apple Account.</li>
+          <li><b>Google Play Console:</b> create the subscription with a base plan (or a one-time product for lifetime), upload a build to Internal testing, add license testers, and give the Smallharbor service account access to the app.</li>
+        </ul>
+        <h3>b) Define the catalog in this dashboard</h3>
+        <p>Open your app → <b>Products &amp; offerings</b>: set the bundle id / package name, add an <b>entitlement</b> (<code>pro</code>), add your <b>store products</b> and attach them to it (Android subscriptions are <code>productId:basePlanId</code>), then create an <b>offering</b> (<code>default</code>) with packages (monthly, annual, lifetime) and mark it <b>Current</b>. You can change packages and the current offering later without shipping an app update.</p>
+        <h3>c) Start the store</h3>
+        <pre class="code">{{ pick(storeStart) }}</pre>
+        <h3>d) Paywall and purchase</h3>
+        <pre class="code">{{ pick(storePaywall) }}</pre>
+        <h3>e) Restore, accounts, reading entitlements</h3>
+        <pre class="code">{{ pick(storeMore) }}</pre>
+        <h3>f) From your own backend</h3>
+        <pre class="code">{{ serverApi }}</pre>
+
+        <h3>Behaviour you can rely on</h3>
+        <table class="tbl">
+          <tr><td><b>Success means unlocked</b></td><td><code>purchase</code> reports success only when the package's entitlement is really active; otherwise it throws <code>not_active</code>.</td></tr>
+          <tr><td><b>Finished after validation</b></td><td>The store transaction is finished/acknowledged only after the server accepted it, so a failed validation is retried on the next launch.</td></tr>
+          <tr><td><b>Offline</b></td><td>Reads come from the cache. A paid purchase made while the server is unreachable unlocks locally for at most 24 hours.</td></tr>
+          <tr><td><b>Restore / new device</b></td><td>The subscription moves to the newest caller; with <code>logIn</code> it follows your account.</td></tr>
+          <tr><td><b>Sandbox / TestFlight</b></td><td>Test purchases unlock in release builds too; they are tagged Debug in analytics so they never pollute real revenue.</td></tr>
+          <tr><td><b>Not supported yet</b></td><td>Consumables, Android promotional offers, billing grace period, per-user manual grants.</td></tr>
+        </table>
+      </section>
+
+      <section id="notifications">
+        <h2>7. Store notifications (recommended)</h2>
+        <p>So renewals, cancellations and refunds are recorded even when the app is closed, configure the store to call us. The exact URLs are on the <b>Store notifications</b> tab of your app.</p>
+        <ul>
+          <li><b>Apple:</b> App Store Connect → your app → App Information → App Store Server Notifications, Version 2, for Production and Sandbox.</li>
+          <li><b>Google:</b> Play Console → Monetize → Monetization setup → Real-time developer notifications (Pub/Sub topic with the Smallharbor push subscription).</li>
+          <li><b>RevenueCat users:</b> a webhook is available as an alternative for existing setups.</li>
+        </ul>
+      </section>
+
+      <section id="environments">
+        <h2>8. Debug vs Release</h2>
+        <p>Every user and event is tagged <b>debug</b> or <b>release</b>. By default, debug is on for development builds (<code>__DEV__</code> / <code>DEBUG</code> flag / debuggable APK), off for production. Use the Debug / Release switch in the app page to look at either one. Pass <code>debug</code> explicitly to override. Store purchases are tagged by Apple/Google themselves (sandbox vs production), never by the app.</p>
+      </section>
+
+      <section id="dashboard">
+        <h2>9. Dashboard tour</h2>
+        <table class="tbl"><tr v-for="t in dashTabs" :key="t[0]"><td><b>{{ t[0] }}</b></td><td>{{ t[1] }}</td></tr></table>
+        <p class="hint">Revenue is converted to approximate USD with daily exchange rates. Delete an app from the home page; this removes its users, events and purchases.</p>
+      </section>
+
+      <section id="trouble">
+        <h2>10. Troubleshooting</h2>
+        <table class="tbl"><tr v-for="i in issues" :key="i[0]"><td><b>{{ i[0] }}</b></td><td>{{ i[1] }}</td></tr></table>
+      </section>
+    </article>
+  </div>
+</template>
+
+<style scoped>
+.docs { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px; max-width: 1120px; margin: 0 auto; }
+.toc { position: sticky; top: 80px; align-self: start; display: flex; flex-direction: column; gap: 2px; }
+.toc-title { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--sh-muted); font-weight: 600; margin: 0 0 8px 10px; }
+.toc a { padding: 6px 10px; border-radius: 8px; color: var(--sh-muted); font-size: 13.5px; text-decoration: none; cursor: pointer; }
+.toc a:hover { background: var(--sh-hover); color: var(--sh-text); }
+.toc a.on { background: var(--sh-accent-soft); color: var(--sh-accent); font-weight: 600; }
+.content { min-width: 0; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; position: sticky; top: 56px; z-index: 5; background: var(--sh-bg); padding: 10px 0; }
+h1 { margin: 0; font-size: 24px; letter-spacing: -.02em; }
+h2 { margin: 36px 0 10px; font-size: 19px; letter-spacing: -.01em; scroll-margin-top: 120px; }
+h3 { margin: 22px 0 6px; font-size: 14.5px; }
+.lead { color: var(--sh-muted); font-size: 15px; line-height: 1.6; margin: 4px 0 0; }
+p, li { line-height: 1.65; font-size: 14px; }
+.note { padding: 10px 14px; border-radius: 10px; background: var(--sh-accent-soft); font-size: 13px; }
+.hint { margin: 8px 0 0; font-size: 12.5px; color: var(--sh-muted); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 12px 0; }
+.card { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; background: var(--sh-card); border: 1px solid var(--sh-border); border-radius: var(--sh-radius); font-size: 13.5px; line-height: 1.5; }
+.card span { color: var(--sh-muted); }
+pre.code { max-width: 100%; box-sizing: border-box; white-space: pre; margin: 8px 0; line-height: 1.55; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 8px 0; }
+.tbl td { padding: 10px 12px; border-top: 1px solid var(--sh-border); vertical-align: top; line-height: 1.55; }
+.tbl td:first-child { width: 28%; }
+@media (max-width: 860px) { .docs { grid-template-columns: 1fr; } .toc { display: none; } .top { top: 56px; } }
+</style>

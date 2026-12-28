@@ -14,3 +14,7 @@ verify_jwt = false
 [functions.play-notifications]
 # Called by a Google Cloud Pub/Sub push subscription; authenticity comes from the token in the URL, not a Supabase JWT.
 verify_jwt = false
+
+[functions.sdk]
+# Called from mobile apps with no user JWT; the app key and the store signature are validated inside.
+verify_jwt = false

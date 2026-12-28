@@ -110,6 +110,17 @@ public enum Analytics {
         return id.isEmpty ? nil : id
     }
 
+    /// What the Store module needs to talk to the backend; nil before `configure`.
+    static func storeContext() -> StoreContext? {
+        lock.lock(); let e = engine; lock.unlock()
+        guard let e else { return nil }
+        return e.queue.sync {
+            guard !e.userId.isEmpty else { return nil }
+            return StoreContext(appKey: e.appKey, baseURL: e.endpoint.deletingLastPathComponent().appendingPathComponent("sdk"),
+                                debug: e.isDebug, userId: e.userId, account: e.account)
+        }
+    }
+
     private static func run(_ op: @escaping (Engine) -> Void) {
         lock.lock()
         if let e = engine { lock.unlock(); op(e); return }

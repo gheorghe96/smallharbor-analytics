@@ -90,6 +90,13 @@ final class Engine: @unchecked Sendable {
         self.now = now; self.device = device
     }
 
+    // Read-only context for the Store module (purchases API lives next to the ingest endpoint).
+    var appKey: String { cfg.appKey }
+    var endpoint: URL { cfg.endpoint }
+    var isDebug: Bool { cfg.debug }
+    /// The developer's own account id set by `identify`/`Store.logIn`. Read on `queue`.
+    var account: String? { externalId }
+
     private func log(_ s: @autoclosure () -> String) { if cfg.verbose { print("[smallharbor] \(s())") } }
     private func iso(_ d: Date) -> String {
         let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

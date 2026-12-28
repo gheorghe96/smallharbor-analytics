@@ -1,5 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { screen } from "./core";
+import { Store } from "./store";
 
 /** Hook: fires a screen view when the component mounts. */
 export function useTrackScreen(name: string, props?: Record<string, string | number | boolean | null>): void {
@@ -10,4 +11,11 @@ export function useTrackScreen(name: string, props?: Record<string, string | num
 export function TrackScreen({ name }: { name: string }): null {
   useTrackScreen(name);
   return null;
+}
+
+/** Hook: is this entitlement active right now? Updates on purchases, renewals and expiry. Works offline. */
+export function useEntitlement(key: string): boolean {
+  const [on, setOn] = useState(() => Store.isEntitled(key));
+  useEffect(() => Store.subscribe(() => setOn(Store.isEntitled(key))), [key]);
+  return on;
 }

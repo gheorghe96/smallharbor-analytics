@@ -46,6 +46,18 @@ import { useExpoRouterTracking } from "@smallharbor/analytics/expo-router";
 useExpoRouterTracking();
 ```
 
+## Subscriptions (Purchases)
+
+`Store` gives you offerings, purchases and `isEntitled("pro")` without RevenueCat. It uses `expo-iap` for the native store part (optional peer dependency, development build required). See `docs/quickstart-purchases.md` section 4b.
+
+```ts
+import { Store, useEntitlement } from "@smallharbor/analytics";
+await Store.start();
+const offering = await Store.offerings();
+const result = await Store.purchase(offering!.packages[0]);   // { status: "success" | "cancelled" | "pending" }
+const isPro = useEntitlement("pro");                          // React hook
+```
+
 ## Options
 
 | Option | Default | Notes |

@@ -99,6 +99,50 @@ offering?.packages?.forEach { pkg ->
 
 Test: install the app **from the Play internal testing link** (Play Billing only works for builds installed from Play), signed in with a license-tester account. Test purchases are free and renew every few minutes.
 
+## 4b. React Native / Expo
+
+Purchases use [`expo-iap`](https://github.com/hyodotdev/openiap) for the native store part (StoreKit 2 / Play Billing); `@smallharbor/analytics` does the validation, entitlements and cache. It needs a **development build** (not Expo Go) because it has native code.
+
+```bash
+npx expo install expo-iap @smallharbor/analytics @react-native-async-storage/async-storage
+```
+
+Add the `expo-iap` config plugin in `app.json` (`"plugins": ["expo-iap"]`), then `npx expo prebuild` / EAS build. On iOS enable the In-App Purchase capability.
+
+```tsx
+import { useEffect, useState } from "react";
+import { Button, Text, View } from "react-native";
+import { init, Store, useEntitlement, StoreError, type Offering } from "@smallharbor/analytics";
+
+init({ appKey: "shk_…", endpoint: "https://<project>.supabase.co/functions/v1/ingest" });
+Store.start().catch(console.warn);          // validates purchases, keeps entitlements fresh
+
+export default function Paywall() {
+  const isPro = useEntitlement("pro");      // instant, works offline, updates on renewals/expiry
+  const [offering, setOffering] = useState<Offering | null>(null);
+  const [msg, setMsg] = useState("");
+  useEffect(() => { Store.offerings().then(setOffering).catch((e) => setMsg(String(e))); }, []);
+
+  async function buy(pkg: Offering["packages"][number]) {
+    try {
+      const r = await Store.purchase(pkg);
+      setMsg(r.status === "success" ? "Thank you!" : r.status === "pending" ? "Waiting for approval" : "Cancelled");
+    } catch (e) { setMsg(e instanceof StoreError ? e.code : String(e)); }
+  }
+
+  return (
+    <View>
+      <Text>{isPro ? "You are Pro" : "Free"}</Text>
+      {offering?.packages.map((p) => <Button key={p.id} title={`${p.title} — ${p.displayPrice}`} onPress={() => buy(p)} />)}
+      <Button title="Restore purchases" onPress={() => Store.restore()} />
+      <Text>{msg}</Text>
+    </View>
+  );
+}
+```
+
+Same behaviour as native: `purchase` resolves `success` only when the package's entitlement is really active (otherwise it throws `StoreError` with code `not_active`), the store transaction is finished only after the server accepted it, and a paid purchase made while offline unlocks locally for at most 24 hours. `Store.logIn(accountId)` / `Store.logOut()` work as on native. Without `expo-iap` installed `Store.start()` rejects with code `no_iap_library` (analytics keep working).
+
 ## 5. Check it worked
 
 - Dashboard → *Subscriptions*: the subscription appears (Debug toggle for sandbox/test purchases).

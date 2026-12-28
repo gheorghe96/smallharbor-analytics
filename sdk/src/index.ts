@@ -3,4 +3,7 @@ export {
   optOut, optIn, reset, shutdown, createNavigationTracker,
 } from "./core";
 export type { InitOptions, KeyValueStorage, PurchaseInfo } from "./core";
+export { Store, StoreError, expoIapAdapter, _store } from "./store";
+export type { Entitlements, EntitlementInfo, Offering, Package, PackageKind, Outcome, StoreErrorCode } from "./store";
+export { useEntitlement } from "./react";
 export { useTrackScreen, TrackScreen } from "./react";

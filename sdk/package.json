@@ -23,7 +23,7 @@
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node test/smoke.mjs",
+    "test": "npm run build && node test/smoke.mjs && node test/store.mjs",
     "prepublishOnly": "npm run typecheck && npm run build"
   },
   "keywords": [
@@ -35,12 +35,16 @@
   ],
   "peerDependencies": {
     "@react-native-async-storage/async-storage": ">=1.17.0",
+    "expo-iap": ">=6.0.0",
     "expo-router": ">=3.0.0",
     "react": ">=18",
     "react-native": ">=0.70"
   },
   "peerDependenciesMeta": {
     "@react-native-async-storage/async-storage": {
+      "optional": true
+    },
+    "expo-iap": {
       "optional": true
     },
     "expo-router": {

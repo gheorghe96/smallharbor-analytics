@@ -4,7 +4,7 @@ Goal: an app developer adds the SDK and gets subscriptions working without Reven
 the products, runs the purchase, and answers `isEntitled("pro")`. The backend validates every purchase
 and keeps the answer current when the user renews, cancels, is refunded, or expires.
 
-Status: migrations 0012 and the `sdk` function (iOS) are live; the dashboard Products screen is live. Android validation (migration 0013, `sdk` function update) and the Kotlin `Store` module are written and tested locally. JS/Expo is still to do. It extends what already exists (tracking SDKs,
+Status: migrations 0012 and the `sdk` function (iOS) are live; the dashboard Products screen is live. Android validation (migration 0013, `sdk` function update), the Kotlin `Store` module and the JS/Expo `Store` module are written and tested locally. It extends what already exists (tracking SDKs,
 `analytics_subscriptions`, Apple and Play notification functions); it does not replace it.
 
 ## 1. Scope
@@ -176,4 +176,4 @@ New "Products" section in the app sidebar:
   unguessable ids; a developer-signed identity token is a planned hardening step (same exposure as RevenueCat).
 - No rate limiting yet on the `sdk` function (shared with the public-launch work).
 - Android: Google product ids in the catalog are `productId:basePlanId` for subscriptions (the same naming the Play notifications use) and the plain product id for lifetime. The SDK buys the base plan's regular offer (no promotional offers yet). Billing grace period / account hold are not honoured (no grace in v1).
-- JS/Expo module not built yet.
+- JS/Expo `Store` (in `sdk/`) is built on `expo-iap` and unit tested against a fake store; it has not been run on a device yet.

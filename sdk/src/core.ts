@@ -331,6 +331,25 @@ export async function flush(): Promise<void> {
 
 export function getUserId(): string | null { return userId; }
 
+/** @internal Used by the Store module: who is this user and how do I reach the backend. */
+export interface StoreContext {
+  appKey: string; baseUrl: string; debug: boolean; userId: string; account: string | null;
+  fetch: typeof fetch; storage: KeyValueStorage;
+}
+/** @internal Resolves once init() has loaded the user id; null if init() was never called. */
+export async function _storeContext(): Promise<StoreContext | null> {
+  await readyPromise;
+  if (!cfg || !userId) return null;
+  return {
+    appKey: cfg.appKey, baseUrl: cfg.endpoint.replace(/\/[^/]*\/?$/, "/sdk"), debug: cfg.environment === "debug",
+    userId, account: externalId, fetch: cfg.fetch, storage,
+  };
+}
+/** @internal Synchronous identity, for instant entitlement reads. */
+export function _identity(): { userId: string | null; account: string | null } { return { userId, account: externalId }; }
+/** @internal */
+export function _log(...a: any[]): void { log(...a); }
+
 /** Stop collecting and delete queued events (call from a consent screen). */
 export async function optOut(): Promise<void> {
   await readyPromise;

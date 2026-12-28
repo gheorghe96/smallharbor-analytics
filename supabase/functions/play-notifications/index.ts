@@ -7,21 +7,22 @@
 // A lifetime purchase itself is reported by the app only; its refund is matched to that purchase by order id.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { getSubscription } from "./google.ts";
-import { amountOf, mapSubscription, mapVoided, periodOf, productOf, SUBSCRIPTION_TYPES, toIso, userOf } from "./map.ts";
+import { amountOf, envOf, mapSubscription, mapVoided, periodOf, productOf, SUBSCRIPTION_TYPES, toIso, userOf } from "./map.ts";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-// The app reports Play purchases as 'release' (Play builds), so Google's notifications land on the same rows.
-const ENV = "release";
+// Google tells us whether a purchase was made by a license tester (testPurchase): those are 'debug', everything else 'release'.
+// This matches the environment the app's own validation records, so notifications land on the same subscription row.
+type Env = "debug" | "release";
 
 async function log(app: string, f: {
   uuid?: string; type?: string; subtype?: string; product?: string; orig?: string; txn?: string;
-  user?: string | null; result: string; detail?: string;
+  user?: string | null; result: string; detail?: string; env?: Env;
 }) {
   try {
     await db.rpc("analytics_log_notification", {
-      p_app: app, p_env: ENV, p_uuid: f.uuid ?? null, p_type: f.type ?? null, p_subtype: f.subtype ?? null,
+      p_app: app, p_env: f.env ?? "release", p_uuid: f.uuid ?? null, p_type: f.type ?? null, p_subtype: f.subtype ?? null,
       p_product: f.product ?? null, p_original_txn: f.orig ?? null, p_txn: f.txn ?? null, p_user: f.user ?? null,
       p_result: f.result, p_detail: f.detail ?? null,
     });
@@ -76,18 +77,20 @@ Deno.serve(async (req) => {
       }
       info.txn = act.orderId; info.orig = act.orderId;
       const { data: orig, error: oerr } = await db.from("analytics_purchases")
-        .select("user_id,product_id,amount,currency,period")
-        .eq("app_id", app.id).eq("environment", ENV).eq("kind", "purchase").eq("transaction_id", act.orderId).maybeSingle();
+        .select("user_id,product_id,amount,currency,period,environment")
+        .eq("app_id", app.id).eq("kind", "purchase").eq("transaction_id", act.orderId)
+        .order("environment").limit(1).maybeSingle();   // the purchase carries its own environment (debug for license testers)
       if (oerr) throw oerr;
       if (!orig) {
         // Never reported by the app (or reported under another id): nothing to subtract.
         await log(app.id, { ...info, result: "ignored", detail: "no recorded purchase for this order" });
         return json(200, { ignored: "unknown_order" });
       }
-      info.user = orig.user_id; info.product = orig.product_id ?? undefined;
+      const penv: Env = orig.environment === "debug" ? "debug" : "release";
+      info.user = orig.user_id; info.product = orig.product_id ?? undefined; info.env = penv;
       const when = note.eventTimeMillis ? new Date(Number(note.eventTimeMillis)).toISOString() : new Date().toISOString();
       const { data: isNew, error } = await db.rpc("analytics_record_purchase", {
-        p_app: app.id, p_user: orig.user_id, p_env: ENV, p_kind: "refund", p_product: orig.product_id,
+        p_app: app.id, p_user: orig.user_id, p_env: penv, p_kind: "refund", p_product: orig.product_id,
         p_amount: Number(orig.amount), p_currency: orig.currency, p_period: orig.period ?? "lifetime",
         p_txn: act.orderId, p_source: "play", p_ts: when, p_original_txn: act.orderId, p_expires: null, p_auto_renew: null,
       });
@@ -124,6 +127,8 @@ Deno.serve(async (req) => {
       throw e;
     }
 
+    const ENV: Env = envOf(sub);
+    info.env = ENV;
     const li = sub.lineItems?.[0];
     const user = userOf(sub);
     const expires = toIso(li?.expiryTime);

@@ -85,3 +85,8 @@ export function userOf(sub: Sub): string | null {
   const id = sub.externalAccountIdentifiers?.obfuscatedExternalAccountId;
   return id && UUID.test(id) ? id : null;
 }
+
+/** License-tester purchases carry `testPurchase`; they are 'debug' so they never count as real revenue. */
+export function envOf(sub: { testPurchase?: unknown }): "debug" | "release" {
+  return sub.testPurchase ? "debug" : "release";
+}

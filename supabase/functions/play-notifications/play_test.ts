@@ -1,6 +1,6 @@
 // deno test --allow-all
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { amountOf, mapSubscription, mapVoided, periodOf, productOf, toIso, userOf } from "./map.ts";
+import { amountOf, envOf, mapSubscription, mapVoided, periodOf, productOf, toIso, userOf } from "./map.ts";
 import { signAssertion } from "./google.ts";
 
 Deno.test("notification types map to the right operation", () => {
@@ -58,4 +58,11 @@ Deno.test("service-account assertion is a valid RS256 JWT", async () => {
   assertEquals(claims.exp - claims.iat, 3000);
   const sig = Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
   assert(await crypto.subtle.verify("RSASSA-PKCS1-v1_5", kp.publicKey, sig, new TextEncoder().encode(`${h}.${b}`)));
+});
+
+Deno.test("license-tester purchases are debug, real ones release", () => {
+  assertEquals(envOf({ testPurchase: {} }), "debug");
+  assertEquals(envOf({}), "release");
+  assertEquals(envOf({ testPurchase: undefined }), "release");
+  assertEquals(envOf({ testPurchase: null }), "release");
 });

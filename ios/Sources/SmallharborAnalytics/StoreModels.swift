@@ -73,6 +73,7 @@ public enum Store {
         case rejected(String)         // the server refused the transaction (wrong app, bad signature, ...)
         case unverified               // StoreKit could not verify the transaction
         case unsupported              // OS too old for StoreKit 2
+        case notActive                // the store accepted the purchase but the package's entitlement is not active (e.g. an old expired transaction came back)
     }
 }
 

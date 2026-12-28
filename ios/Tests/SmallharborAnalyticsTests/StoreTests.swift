@@ -129,6 +129,23 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(c.isEntitled("pro"))                    // an unverified-by-server grant does not last
     }
 
+    func testLocalXcodeGrantSurvivesServerRefreshButServerWins() async throws {
+        let c = core()
+        c.learn(productEntitlements: ["pro_yearly": ["pro"], "extra": ["plus"]])
+        c.grantLocalTest(productId: "pro_yearly", expiresAt: nil)
+        XCTAssertTrue(c.isEntitled("pro"))
+        // the server knows nothing about the local test purchase: a refresh must not wipe it
+        api.responses["entitlements"] = (200, #"{"entitlements":{},"cacheUntil":"\#(iso(now.addingTimeInterval(86400)))"}"#)
+        try await c.refresh()
+        XCTAssertTrue(c.isEntitled("pro"))
+        // a real server answer for the same key wins
+        api.responses["entitlements"] = (200, body(expires: now.addingTimeInterval(60), cacheUntil: now.addingTimeInterval(86400)))
+        let e = try await c.refresh()
+        XCTAssertEqual(e.all["pro"]?.productId, "pro_yearly")
+        c.clear()
+        XCTAssertFalse(c.isEntitled("pro"))
+    }
+
     func testUnknownProductGrantsNothingOffline() {
         let c = core()
         XCTAssertTrue(c.grantLocally(productId: "mystery", expiresAt: nil).all.isEmpty)

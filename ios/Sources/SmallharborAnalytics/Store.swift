@@ -101,6 +101,11 @@ public extension Store {
                 // the (unfinished) transaction on the next launch or when the connection returns.
                 ents = StoreCore.shared.grantLocally(productId: t.productID, expiresAt: t.expirationDate)
             }
+            // StoreKit can hand back an old, expired transaction: do not report a purchase that unlocked nothing.
+            if !package.entitlements.isEmpty && !package.entitlements.contains(where: { ents.isActive($0) }) {
+                Analytics.track("purchase_failed", props.merging(["reason": .string("not_active")]) { a, _ in a })
+                throw StoreError.notActive
+            }
             Analytics.track("purchase_completed", props)
             return .success(ents)
         @unknown default:
@@ -188,13 +193,30 @@ final class Listener: @unchecked Sendable {
         }
     }
 
+    /// True only in Debug builds, for a transaction made against Xcode's local StoreKit configuration.
+    static func isXcodeLocal(_ t: Transaction) -> Bool {
+        #if DEBUG
+        if #available(iOS 16.0, macOS 13.0, tvOS 16.0, *) { return t.environment == .xcode }
+        #endif
+        return false
+    }
+
     private func markSeen(_ id: UInt64) -> Bool { lock.lock(); defer { lock.unlock() }; return seen.insert(id).inserted }
     private func unmarkSeen(_ id: UInt64) { lock.lock(); defer { lock.unlock() }; seen.remove(id) }
 
     /// Validates a verified transaction on the server, and only then finishes it, so a failed call is retried by StoreKit.
     func validateAndFinish(_ result: VerificationResult<Transaction>) async throws -> Store.Entitlements {
         guard case .verified(let t) = result else { throw Store.StoreError.unverified }
-        let ents = try await StoreCore.shared.validate(signedTransaction: result.jwsRepresentation)
+        let ents: Store.Entitlements
+        do {
+            ents = try await StoreCore.shared.validate(signedTransaction: result.jwsRepresentation)
+        } catch Store.StoreError.rejected("invalid_signature") where Listener.isXcodeLocal(t) {
+            // Xcode's local StoreKit file signs with a test certificate Apple's chain does not know. For UI work in
+            // Debug builds only: unlock locally and say so. Real (sandbox / production) transactions never take this path.
+            print("[smallharbor] Xcode StoreKit test transaction: unlocked locally, NOT validated by the server. Use a Sandbox Apple Account to test the full flow.")
+            await t.finish()
+            return StoreCore.shared.grantLocalTest(productId: t.productID, expiresAt: t.expirationDate)
+        }
         await t.finish()
         await StoreKitTracker.shared.process(t)   // revenue events, de-duplicated by transaction id
         return ents

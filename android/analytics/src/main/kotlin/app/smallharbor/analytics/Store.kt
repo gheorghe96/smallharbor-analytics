@@ -230,7 +230,10 @@ object Store {
                 val pending = purchases.any { it.purchaseState == Purchase.PurchaseState.PENDING }
                 val outcome = runCatching {
                     val ents = validateOwned(track = pkg)
-                    if (purchases.isNotEmpty() && purchases.all { it.purchaseState == Purchase.PurchaseState.PENDING }) Outcome.Pending else Outcome.Success(ents)
+                    if (purchases.isNotEmpty() && purchases.all { it.purchaseState == Purchase.PurchaseState.PENDING }) Outcome.Pending else if (pkg != null && pkg.entitlements.isNotEmpty() && pkg.entitlements.none { ents.isActive(it) }) {
+                        Analytics.track("purchase_failed", mapOf("productId" to pkg.googleProductId, "reason" to "not_active"))
+                        throw StoreException(StoreException.Code.NOT_ACTIVE)
+                    } else Outcome.Success(ents)
                 }.getOrElse { e ->
                     // Paid and confirmed by Google, but the backend is unreachable: unlock now; validateOwned retries on the next launch.
                     if (e is StoreException && e.code == StoreException.Code.NETWORK && pkg != null && !pending) {

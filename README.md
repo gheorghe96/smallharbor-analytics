@@ -29,6 +29,9 @@ First-party analytics for React Native / Expo apps and native iOS / Android apps
    Then deploy `smallharbor-site` as usual (wrangler deploy).
 5. SDK: `cd sdk && npm test`, then `npm login` and `npm publish --access public` (needs the `@smallharbor` npm org).
 
+## Subscriptions (Purchases)
+Offering/entitlement catalog in the dashboard, `Store` module for native iOS and Android: see [docs/quickstart-purchases.md](docs/quickstart-purchases.md) and the design in [docs/purchases-design.md](docs/purchases-design.md).
+
 ## Using it
 Dashboard → New app → copy the generated snippet (contains the app key and endpoint) into the app.
 

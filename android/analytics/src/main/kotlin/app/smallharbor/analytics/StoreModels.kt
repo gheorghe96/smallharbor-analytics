@@ -57,6 +57,7 @@ class StoreException(val code: Code, message: String? = null) : Exception(messag
         REJECTED,              // the server refused the purchase (wrong app, invalid token, ...)
         BILLING_UNAVAILABLE,   // Play Billing / Google Play not available on this device
         UNVERIFIED,
+        NOT_ACTIVE,            // the store accepted the purchase but the package's entitlement is not active
     }
 }
 

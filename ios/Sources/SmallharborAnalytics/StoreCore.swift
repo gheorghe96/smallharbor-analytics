@@ -19,6 +19,8 @@ final class StoreCore: @unchecked Sendable {
     private var snapshot: StoreSnapshot?
     private var loaded = false
     private var streams: [UUID: AsyncStream<Store.Entitlements>.Continuation] = [:]
+    /// Debug-only: entitlements from Xcode's local StoreKit test transactions (never validated by the server).
+    private var overlay: [String: Store.EntitlementInfo] = [:]
 
     init(api: StoreAPI, storage: AnalyticsStorage, context: @escaping () -> StoreContext?, now: @escaping () -> Date) {
         self.api = api; self.storage = storage; self.context = context; self.now = now
@@ -103,8 +105,9 @@ final class StoreCore: @unchecked Sendable {
         guard let resp = try? StoreJSON.decoder.decode(EntitlementsResponse.self, from: data) else { throw Store.StoreError.network }
         // The server answers for the user in the request; ignore it if the user changed while it was in flight.
         guard context()?.userId == ctx.userId else { return Store.Entitlements() }
-        let ents = Store.Entitlements(all: resp.entitlements)
         lock.lock()
+        var ents = Store.Entitlements(all: resp.entitlements)
+        for (k, v) in overlay where ents.all[k] == nil && (v.expiresAt.map { $0 > now() } ?? true) { ents.all[k] = v }
         loadLocked()
         snapshot = StoreSnapshot(userId: ctx.userId, account: ctx.account, entitlements: ents, cacheUntil: resp.cacheUntil,
                                  productEntitlements: snapshot?.productEntitlements ?? [:])
@@ -156,9 +159,23 @@ final class StoreCore: @unchecked Sendable {
         return ents
     }
 
+    /// Debug builds only, for Xcode's local StoreKit file: unlock what the product grants and keep it unlocked across
+    /// server refreshes for this run. Only reachable when the transaction's environment is `.xcode`.
+    @discardableResult
+    func grantLocalTest(productId: String, expiresAt: Date?) -> Store.Entitlements {
+        lock.lock()
+        loadLocked()
+        for k in snapshot?.productEntitlements[productId] ?? [] {
+            overlay[k] = Store.EntitlementInfo(isActive: true, productId: productId, expiresAt: expiresAt, willRenew: true, isTrial: false)
+        }
+        lock.unlock()
+        return grantLocally(productId: productId, expiresAt: expiresAt)
+    }
+
     func clear() {
         lock.lock()
         loadLocked()
+        overlay = [:]
         snapshot = nil
         storage.set(nil, forKey: Self.kSnapshot)
         let subs = Array(streams.values)

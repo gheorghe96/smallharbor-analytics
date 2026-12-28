@@ -67,7 +67,7 @@ internal class Engine(
     @Volatile var userId: String = ""
         private set
     private var userProps = JSONObject()
-    private var externalId: String? = null
+    @Volatile private var externalId: String? = null
     private val events = ArrayList<JSONObject>()
     private var optedOut = false
     private var sessionId: String? = null
@@ -76,6 +76,13 @@ internal class Engine(
     private var flushing = false
     private var backoffUntil = 0L
     private var persistScheduled = false
+
+    // Read-only context for the Store module (the purchases API lives next to the ingest endpoint).
+    val appKey: String get() = cfg.appKey
+    val endpoint: String get() = cfg.endpoint
+    val isDebug: Boolean get() = cfg.debug
+    /** The developer's own account id set by `identify` / `Store.logIn`. */
+    val account: String? get() = externalId
 
     private fun log(msg: () -> String) { if (cfg.verbose) println("[smallharbor] ${msg()}") }
 

@@ -48,3 +48,20 @@ export async function getSubscription(saJson: string, pkg: string, purchaseToken
   if (!r.ok) throw new Error(`google_api_${r.status}`);
   return await r.json() as Sub;
 }
+
+export interface InApp {
+  purchaseState?: number;          // 0 purchased, 1 canceled, 2 pending
+  orderId?: string; purchaseTimeMillis?: string; purchaseType?: number;   // 0 test, 1 promo, 2 rewarded
+  acknowledgementState?: number; consumptionState?: number;
+}
+
+/** purchases.products.get: a one-time product (lifetime unlock). */
+export async function getProduct(saJson: string, pkg: string, productId: string, purchaseToken: string): Promise<InApp> {
+  const token = await accessToken(saJson);
+  const r = await fetch(
+    `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(pkg)}/purchases/products/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(purchaseToken)}`,
+    { headers: { authorization: `Bearer ${token}` } },
+  );
+  if (!r.ok) throw new Error(`google_api_${r.status}`);
+  return await r.json() as InApp;
+}

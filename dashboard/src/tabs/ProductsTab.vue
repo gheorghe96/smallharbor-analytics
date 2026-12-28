@@ -184,7 +184,7 @@ if Store.isEntitled("pro") { /* unlock */ }`;
     <el-card style="margin-bottom: 16px" header="Store ids">
       <el-form label-position="top" style="max-width: 560px">
         <el-form-item label="iOS bundle id"><el-input v-model="bundle" placeholder="com.company.app" /></el-form-item>
-        <el-form-item label="Android package name (Google Play validation is coming)"><el-input v-model="pkgName" placeholder="com.company.app" /></el-form-item>
+        <el-form-item label="Android package name (defaults to the bundle id when empty)"><el-input v-model="pkgName" placeholder="com.company.app" /></el-form-item>
         <el-button type="primary" :disabled="!idsDirty" @click="saveIds">Save</el-button>
       </el-form>
     </el-card>
@@ -272,7 +272,10 @@ if Store.isEntitled("pro") { /* unlock */ }`;
     <el-dialog v-model="prodDlg" title="Add product" width="460px">
       <el-form label-position="top">
         <el-form-item label="Store"><el-radio-group v-model="prodForm.store"><el-radio-button value="apple">App Store</el-radio-button><el-radio-button value="google">Google Play</el-radio-button></el-radio-group></el-form-item>
-        <el-form-item label="Product id"><el-input v-model="prodForm.product_id" placeholder="pro_yearly" /></el-form-item>
+        <el-form-item label="Product id">
+          <el-input v-model="prodForm.product_id" :placeholder="prodForm.store === 'google' ? 'pro:yearly' : 'pro_yearly'" />
+          <div v-if="prodForm.store === 'google'" class="hint">Google Play subscriptions: <code>productId:basePlanId</code>, e.g. <code>pro:yearly</code>. A one-time (lifetime) product is just its product id.</div>
+        </el-form-item>
         <el-form-item label="Type"><el-radio-group v-model="prodForm.kind"><el-radio-button value="subscription">Subscription</el-radio-button><el-radio-button value="lifetime">Lifetime</el-radio-button></el-radio-group></el-form-item>
         <el-form-item label="Unlocks"><el-select v-model="prodForm.entitlement_ids" multiple style="width: 100%" placeholder="Choose entitlements"><el-option v-for="e in ents" :key="e.id" :value="e.id" :label="e.key" /></el-select></el-form-item>
       </el-form>

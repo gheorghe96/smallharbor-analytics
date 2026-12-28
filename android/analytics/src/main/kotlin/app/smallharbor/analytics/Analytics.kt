@@ -104,6 +104,15 @@ object Analytics {
     val userId: String?
         get() = synchronized(lock) { engine }?.let { e -> if (e.userId.isEmpty()) e.sync(); e.userId }?.takeIf { it.isNotEmpty() }
 
+    /** What the Store module needs to talk to the backend; null before `configure`. */
+    internal fun storeContext(): StoreContext? {
+        val e = synchronized(lock) { engine } ?: return null
+        if (e.userId.isEmpty()) e.sync()
+        val id = e.userId.takeIf { it.isNotEmpty() } ?: return null
+        val base = e.endpoint.substringBeforeLast('/', "").ifEmpty { return null } + "/sdk"
+        return StoreContext(appKey = e.appKey, baseUrl = base, debug = e.isDebug, userId = id, account = e.account)
+    }
+
     private fun run(op: (Engine) -> Unit) {
         val e: Engine?
         synchronized(lock) {

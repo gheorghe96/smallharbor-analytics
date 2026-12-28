@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { verifyJws } from "../apple-notifications/verify.ts";
+import { getProduct, getSubscription } from "../play-notifications/google.ts";
 import { type Deps, handle, type Offering } from "./handler.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -65,6 +66,12 @@ const deps: Deps = {
   },
 
   verify: (jws) => verifyJws(jws),
+  play: Deno.env.get("PLAY_SERVICE_ACCOUNT_JSON")
+    ? {
+      subscription: (pkg, token) => getSubscription(Deno.env.get("PLAY_SERVICE_ACCOUNT_JSON")!, pkg, token),
+      product: (pkg, productId, token) => getProduct(Deno.env.get("PLAY_SERVICE_ACCOUNT_JSON")!, pkg, productId, token),
+    }
+    : null,
   now: () => new Date(),
 };
 

@@ -14,6 +14,7 @@ import FunnelTab from "../tabs/FunnelTab.vue";
 import UsersTab from "../tabs/UsersTab.vue";
 import LiveTab from "../tabs/LiveTab.vue";
 import ProductsTab from "../tabs/ProductsTab.vue";
+import ChecklistTab from "../tabs/ChecklistTab.vue";
 import { env } from "../env";
 
 const props = defineProps<{ id: string }>();
@@ -41,6 +42,7 @@ const groups: { title: string; items: Item[] }[] = [
     { key: "notifications", label: "Store notifications", icon: "M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0", comp: NotificationsTab, range: true },
   ] },
   { title: "Project", items: [
+    { key: "checklist", label: "Setup checklist", icon: "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11", comp: ChecklistTab },
     { key: "setup", label: "Setup", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" },
   ] },
 ];
@@ -104,7 +106,7 @@ async function remove() {
           <el-button type="danger" plain @click="remove">Delete app…</el-button>
         </el-card>
       </template>
-      <component :is="current().comp" v-else :id="id" :days="days" :key="tab" />
+      <component :is="current().comp" v-else :id="id" :days="days" :key="tab" @goto="(t: string) => (tab = t)" />
     </section>
   </div>
 </template>

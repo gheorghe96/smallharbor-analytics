@@ -24,7 +24,7 @@ async function log(app: string, f: {
     await db.rpc("analytics_log_notification", {
       p_app: app, p_env: f.env ?? "release", p_uuid: f.uuid ?? null, p_type: f.type ?? null, p_subtype: f.subtype ?? null,
       p_product: f.product ?? null, p_original_txn: f.orig ?? null, p_txn: f.txn ?? null, p_user: f.user ?? null,
-      p_result: f.result, p_detail: f.detail ?? null,
+      p_result: f.result, p_detail: f.detail ?? null, p_source: "play",
     });
   } catch (_) { /* logging must never break processing */ }
 }

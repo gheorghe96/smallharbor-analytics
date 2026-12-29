@@ -66,6 +66,33 @@ public enum Store {
         case pending
     }
 
+    /// A user's credit wallet. Spent in this order: subscription, extra, bonus.
+    public struct Credits: Codable, Equatable, Sendable {
+        /// Credits from the active subscription. They end with it.
+        public var subscription: Int
+        /// Credits from bought packs. They do not expire.
+        public var extra: Int
+        /// Credits you gave (promotions, support).
+        public var bonus: Int
+        public var total: Int
+        /// When the subscription credits end, if they do.
+        public var nextExpiry: Date?
+        public init(subscription: Int = 0, extra: Int = 0, bonus: Int = 0, total: Int? = nil, nextExpiry: Date? = nil) {
+            self.subscription = subscription; self.extra = extra; self.bonus = bonus
+            self.total = total ?? (subscription + extra + bonus); self.nextExpiry = nextExpiry
+        }
+    }
+
+    /// The result of buying a credit pack.
+    public enum PackOutcome: Sendable {
+        /// Paid. `granted` is what the purchase added; `balance` the wallet afterwards. `creditsPending` means the backend
+        /// could not be reached: the credits are added the next time the app starts online (each purchase counts once).
+        case success(granted: Int, balance: Credits?, creditsPending: Bool)
+        case cancelled
+        /// Waiting for approval (Ask to Buy). The credits arrive later; `creditUpdates` reports them.
+        case pending
+    }
+
     public enum StoreError: Error, Equatable, Sendable {
         case notConfigured            // call Analytics.configure first
         case noProduct(String)        // the store does not know this product id
@@ -82,6 +109,7 @@ public enum Store {
 struct OfferingsResponse: Decodable {
     struct Pkg: Decodable {
         var id: String; var kind: String; var appleProductId: String?; var googleProductId: String?; var entitlements: [String]?
+        var credits: Int?; var consumable: Bool?
     }
     struct Off: Decodable { var key: String; var packages: [Pkg] }
     var current: Off?
@@ -92,6 +120,25 @@ struct EntitlementsResponse: Decodable {
     var entitlements: [String: Store.EntitlementInfo]
     var cacheUntil: Date
     var serverTime: Date?
+}
+
+/// What `validate` adds on top of the entitlements when the app uses credits.
+struct ValidateExtras: Decodable {
+    var credits: Store.Credits?
+    var grantedCredits: Int?
+    var consumable: Bool?
+}
+
+struct CreditsResponse: Decodable {
+    var enabled: Bool
+    var credits: Store.Credits?
+}
+
+/// The cached wallet, remembered between launches so `canAfford` answers instantly and offline.
+struct WalletCache: Codable, Equatable {
+    var userId: String
+    var account: String?
+    var balance: Store.Credits
 }
 
 enum StoreJSON {

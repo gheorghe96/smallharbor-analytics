@@ -8,6 +8,7 @@ final class StoreCore: @unchecked Sendable {
 
     static let kSnapshot = "smallharbor.store.snapshot"
     static let kOfferings = "smallharbor.store.offerings"
+    static let kCredits = "smallharbor.store.credits"
     /// An optimistic (offline) grant is trusted for at most this long.
     static let localGrace: TimeInterval = 24 * 3600
 
@@ -21,6 +22,12 @@ final class StoreCore: @unchecked Sendable {
     private var streams: [UUID: AsyncStream<Store.Entitlements>.Continuation] = [:]
     /// Debug-only: entitlements from Xcode's local StoreKit test transactions (never validated by the server).
     private var overlay: [String: Store.EntitlementInfo] = [:]
+    private var wallet: WalletCache?
+    private var walletLoaded = false
+    private var creditStreams: [UUID: AsyncStream<Store.Credits?>.Continuation] = [:]
+
+    /// What one validated purchase came back with.
+    struct Validated { var entitlements: Store.Entitlements; var granted: Int?; var consumable: Bool }
 
     init(api: StoreAPI, storage: AnalyticsStorage, context: @escaping () -> StoreContext?, now: @escaping () -> Date) {
         self.api = api; self.storage = storage; self.context = context; self.now = now
@@ -90,15 +97,90 @@ final class StoreCore: @unchecked Sendable {
         let r = await api.post("login", body: [:], ctx: c)
         guard (200..<300).contains(r.status) else { throw fail(r.status, r.data) }
         _ = try accept(r.data, ctx: c)
+        // The account's wallet may differ from the device's: show the right one (only for apps that use credits).
+        if hasWallet { _ = try? await fetchCredits() } else { creditStreamsYield(nil) }
+    }
+
+    private func creditStreamsYield(_ c: Store.Credits?) {
+        lock.lock(); let subs = Array(creditStreams.values); lock.unlock()
+        subs.forEach { $0.yield(c) }
     }
 
     /// Sends a StoreKit-verified, Apple-signed transaction for server-side validation.
     @discardableResult
     func validate(signedTransaction: String) async throws -> Store.Entitlements {
+        try await validateDetailed(signedTransaction: signedTransaction).entitlements
+    }
+
+    /// Like `validate`, and also reports the credits the purchase added and whether the server treats it as a pack.
+    func validateDetailed(signedTransaction: String) async throws -> Validated {
         let ctx = try requireContext()
         let r = await api.post("validate", body: ["signedTransaction": signedTransaction], ctx: ctx)
         guard (200..<300).contains(r.status) else { throw fail(r.status, r.data) }
-        return try accept(r.data, ctx: ctx)
+        let ents = try accept(r.data, ctx: ctx)
+        let extras = try? StoreJSON.decoder.decode(ValidateExtras.self, from: r.data)
+        if let balance = extras?.credits { setWallet(balance, ctx: ctx) }
+        return Validated(entitlements: ents, granted: extras?.grantedCredits, consumable: extras?.consumable == true)
+    }
+
+    // MARK: credits (wallet)
+
+    private func loadWalletLocked() {
+        guard !walletLoaded else { return }
+        walletLoaded = true
+        if let raw = storage.string(forKey: Self.kCredits), let d = raw.data(using: .utf8) {
+            wallet = try? StoreJSON.decoder.decode(WalletCache.self, from: d)
+        }
+    }
+
+    /// The last known balance for this user, instantly and offline.
+    func cachedCredits() -> Store.Credits? {
+        guard let ctx = context() else { return nil }
+        lock.lock(); defer { lock.unlock() }
+        loadWalletLocked()
+        guard let w = wallet, w.userId == ctx.userId, w.account == ctx.account else { return nil }
+        return w.balance
+    }
+
+    func canAfford(_ cost: Int) -> Bool {
+        guard cost >= 0, let c = cachedCredits() else { return false }
+        return c.total >= cost
+    }
+
+    private func setWallet(_ balance: Store.Credits?, ctx: StoreContext) {
+        guard context()?.userId == ctx.userId, context()?.account == ctx.account else { return }
+        lock.lock()
+        loadWalletLocked()
+        wallet = balance.map { WalletCache(userId: ctx.userId, account: ctx.account, balance: $0) }
+        if let w = wallet, let d = try? StoreJSON.encoder.encode(w) { storage.set(String(data: d, encoding: .utf8), forKey: Self.kCredits) }
+        else { storage.set(nil, forKey: Self.kCredits) }
+        let subs = Array(creditStreams.values)
+        lock.unlock()
+        subs.forEach { $0.yield(balance) }
+    }
+
+    /// Fetches the wallet. Nil when the app does not use credits.
+    func fetchCredits() async throws -> Store.Credits? {
+        let ctx = try requireContext()
+        let r = await api.post("credits", body: [:], ctx: ctx)
+        guard (200..<300).contains(r.status) else { throw fail(r.status, r.data) }
+        guard let resp = try? StoreJSON.decoder.decode(CreditsResponse.self, from: r.data) else { throw Store.StoreError.network }
+        let balance = resp.enabled ? resp.credits : nil
+        setWallet(balance, ctx: ctx)
+        return balance
+    }
+
+    var hasWallet: Bool { cachedCredits() != nil }
+
+    func creditUpdates() -> AsyncStream<Store.Credits?> {
+        AsyncStream { continuation in
+            let id = UUID()
+            lock.lock(); creditStreams[id] = continuation; lock.unlock()
+            continuation.onTermination = { [weak self] _ in
+                self?.lock.lock(); self?.creditStreams[id] = nil; self?.lock.unlock()
+            }
+            continuation.yield(cachedCredits())
+        }
     }
 
     private func accept(_ data: Data, ctx: StoreContext) throws -> Store.Entitlements {
@@ -178,9 +260,13 @@ final class StoreCore: @unchecked Sendable {
         overlay = [:]
         snapshot = nil
         storage.set(nil, forKey: Self.kSnapshot)
+        wallet = nil; walletLoaded = true
+        storage.set(nil, forKey: Self.kCredits)
         let subs = Array(streams.values)
+        let csubs = Array(creditStreams.values)
         lock.unlock()
         subs.forEach { $0.yield(Store.Entitlements()) }
+        csubs.forEach { $0.yield(nil) }
     }
 
     // MARK: updates

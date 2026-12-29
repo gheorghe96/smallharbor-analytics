@@ -174,4 +174,90 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(r.current?.packages.first?.appleProductId, "pro_yearly")
         XCTAssertEqual(r.current?.packages.first?.entitlements, ["pro"])
     }
+
+    // MARK: credits (wallet)
+
+    func walletJSON(total: Int = 100) -> String {
+        "{\"subscription\":80,\"extra\":\(total - 80),\"bonus\":0,\"total\":\(total),\"nextExpiry\":\"2027-01-05T10:00:00.123456Z\"}"
+    }
+
+    func testCreditsOffMeansNilAndNothingAffordable() async throws {
+        let c = core()
+        api.responses["credits"] = (200, "{\"enabled\":false}")
+        let r = try await c.fetchCredits()
+        XCTAssertNil(r)
+        XCTAssertNil(c.cachedCredits())
+        XCTAssertFalse(c.canAfford(1))
+    }
+
+    func testCreditsFetchCacheAndCanAfford() async throws {
+        let c = core()
+        api.responses["credits"] = (200, "{\"enabled\":true,\"credits\":\(walletJSON())}")
+        let r = try await c.fetchCredits()
+        XCTAssertEqual(r?.total, 100)
+        XCTAssertEqual(r?.subscription, 80)
+        XCTAssertNotNil(r?.nextExpiry)
+        XCTAssertTrue(c.canAfford(100))
+        XCTAssertFalse(c.canAfford(101))
+        XCTAssertFalse(c.canAfford(-1))
+        // next launch, offline: the cache answers
+        api.responses = [:]
+        XCTAssertEqual(core().cachedCredits()?.total, 100)
+        XCTAssertTrue(core().canAfford(50))
+    }
+
+    func testWalletBelongsToOneUser() async throws {
+        let c = core()
+        api.responses["credits"] = (200, "{\"enabled\":true,\"credits\":\(walletJSON())}")
+        _ = try await c.fetchCredits()
+        ctx?.userId = "99999999-1111-4222-8333-444455556666"
+        XCTAssertNil(c.cachedCredits())
+        XCTAssertFalse(c.canAfford(1))
+    }
+
+    func testValidateReportsGrantedCreditsAndUpdatesWallet() async throws {
+        let c = core()
+        var updates: [Int?] = []
+        let stream = c.creditUpdates()
+        let task = Task { for await v in stream { updates.append(v?.total); if updates.count == 2 { break } } }
+        api.responses["validate"] = (200, """
+        {"entitlements":{},"cacheUntil":"\(iso(now.addingTimeInterval(3600)))","credits":\(walletJSON(total: 150)),"grantedCredits":50,"consumable":true}
+        """)
+        let v = try await c.validateDetailed(signedTransaction: "jws")
+        XCTAssertEqual(v.granted, 50)
+        XCTAssertTrue(v.consumable)
+        XCTAssertEqual(c.cachedCredits()?.total, 150)
+        _ = await task.value
+        XCTAssertEqual(updates, [nil, 150])
+    }
+
+    func testValidateWithoutWalletLeavesItAlone() async throws {
+        let c = core()
+        api.responses["validate"] = (200, body(expires: now.addingTimeInterval(86400), cacheUntil: now.addingTimeInterval(3600)))
+        let v = try await c.validateDetailed(signedTransaction: "jws")
+        XCTAssertNil(v.granted)
+        XCTAssertFalse(v.consumable)
+        XCTAssertNil(c.cachedCredits())
+    }
+
+    func testClearForgetsTheWallet() async throws {
+        let c = core()
+        api.responses["credits"] = (200, "{\"enabled\":true,\"credits\":\(walletJSON())}")
+        _ = try await c.fetchCredits()
+        c.clear()
+        XCTAssertNil(c.cachedCredits())
+        XCTAssertNil(core().cachedCredits())
+    }
+
+    func testOfferingsWireCarriesCreditsAndConsumable() throws {
+        let json = """
+        {"current":{"key":"default","packages":[
+          {"id":"p1","kind":"weekly","appleProductId":"pix_week","googleProductId":null,"entitlements":["pro"],"credits":100},
+          {"id":"p2","kind":"custom","appleProductId":"pix_pack50","googleProductId":null,"entitlements":[],"credits":50,"consumable":true}]},"offerings":[]}
+        """
+        let r = try StoreJSON.decoder.decode(OfferingsResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(r.current?.packages[0].credits, 100)
+        XCTAssertNil(r.current?.packages[0].consumable)
+        XCTAssertEqual(r.current?.packages[1].consumable, true)
+    }
 }

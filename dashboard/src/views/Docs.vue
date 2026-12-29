@@ -430,7 +430,20 @@ const live = useCredits();                     // React hook, follows purchases
 // Buy a pack: package.credits tells you what it adds; it is consumed only after the server confirmed the grant.
 const pack = offering.packages.find((p) => p.consumable);
 const out = await Store.purchase(pack);       // out.grantedCredits, out.credits (creditsPending if the backend was unreachable)</pre>
-        <p class="hint"><code>canAfford</code> is only for the interface. Charging happens on your backend with the server key, so a modified app cannot give itself credits. Swift and Kotlin follow.</p>
+        <p class="hint"><code>canAfford</code> is only for the interface. Charging happens on your backend with the server key, so a modified app cannot give itself credits. Kotlin follows.</p>
+        <h3>In the app (Swift, from the next tag)</h3>
+        <pre class="code">let wallet = try await Store.credits()         // nil when the app has no credits; offline: last known balance
+wallet?.total; wallet?.subscription; wallet?.extra; wallet?.nextExpiry
+
+Store.canAfford(15)                            // instant, from the last known balance: enable or disable the button
+for await c in Store.creditUpdates { ... }     // current wallet now, then on every change
+
+// Buy a pack: it is consumed only after the backend confirmed the grant.
+let pack = offerings.current!.packages.first { $0.isConsumable }!      // pack.credits = credits per purchase
+switch try await Store.purchasePack(pack) {
+case .success(let granted, let balance, let creditsPending): ...        // creditsPending: paid, backend unreachable
+case .cancelled, .pending: ...
+}</pre>
       </section>
 
       <section id="notifications">

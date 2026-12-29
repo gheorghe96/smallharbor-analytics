@@ -1,0 +1,5 @@
+# JitPack builds from the repository root; the Android library lives in android/.
+jdk:
+  - openjdk17
+install:
+  - cd android && ./gradlew --no-daemon :analytics:publishReleasePublicationToMavenLocal

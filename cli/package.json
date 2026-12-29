@@ -1,6 +1,6 @@
 {
   "name": "@smallharbor/cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Install and update Smallharbor (analytics, subscriptions, entitlements) in your own Supabase project.",
   "license": "MIT",
   "type": "module",

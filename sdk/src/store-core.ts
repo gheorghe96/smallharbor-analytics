@@ -168,6 +168,11 @@ export class StoreEngine {
   private loaded = false;
   private listeners = new Set<(e: Entitlements) => void>();
   private started: Promise<void> | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryAttempt = 0;
+  private readyListeners = new Set<() => void>();
+  /** First reconnect delay after a failed start (doubles each time, capped at 60 s). Public so tests can shorten it. */
+  retryBaseMs = 3000;
   private unsub: (() => void)[] = [];
   private inFlight: { pkg: Package; resolve: (o: Outcome) => void; reject: (e: unknown) => void } | null = null;
   private handling = new Set<string>();
@@ -296,8 +301,37 @@ export class StoreEngine {
 
   /** Loads the cache, connects to the store, and starts watching for purchases (renewals, restores, deferred approvals). */
   start(): Promise<void> {
-    if (!this.started) this.started = this.doStart().catch((e) => { this.started = null; throw e; });
+    if (!this.started) {
+      this.started = this.doStart().catch((e) => {
+        this.started = null;
+        // No connection to the store (offline, Play Billing not ready): keep trying in the background. A missing library never fixes itself.
+        if (!(e instanceof StoreError) || e.code !== "no_iap_library") this.scheduleRetry();
+        throw e;
+      });
+    }
     return this.started;
+  }
+
+  private scheduleRetry() {
+    if (this.retryTimer || this.retryAttempt >= 8) return;
+    const delay = Math.min(this.retryBaseMs * 2 ** this.retryAttempt, 60_000);
+    this.retryAttempt++;
+    this.retryTimer = setTimeout(() => { this.retryTimer = null; void this.start().catch(() => {}); }, delay);
+    (this.retryTimer as any)?.unref?.();
+  }
+
+  /** Reconnect now if the store is not connected (call when the app returns to the foreground). Starts the backoff over. */
+  retryNow() {
+    if (this.started) return;
+    if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null; }
+    this.retryAttempt = 0;
+    void this.start().catch(() => {});
+  }
+
+  /** Calls back each time the store connection is (re)established, e.g. to reload offerings after being offline. */
+  onReady(cb: () => void): () => void {
+    this.readyListeners.add(cb);
+    return () => { this.readyListeners.delete(cb); };
   }
 
   private async doStart() {
@@ -313,9 +347,15 @@ export class StoreEngine {
     void this.offerings().catch(() => {});
     void this.validateOwned().catch((e) => this.log("validateOwned", String(e)));
     void this.refresh().catch(() => {});
+    this.retryAttempt = 0;
+    for (const cb of [...this.readyListeners]) { try { cb(); } catch { /* a listener must not break the store */ } }
   }
 
-  stop() { this.unsub.forEach((u) => u()); this.unsub = []; this.started = null; this.inFlight = null; }
+  stop() {
+    this.unsub.forEach((u) => u()); this.unsub = []; this.started = null; this.inFlight = null;
+    if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null; }
+    this.retryAttempt = 0;
+  }
 
   // ---- offerings
 
@@ -324,6 +364,7 @@ export class StoreEngine {
     await this.load(ctx.storage);
     const a = this.d.adapter();
     if (!a) throw new StoreError("no_iap_library", "Install expo-iap (npx expo install expo-iap) to make purchases");
+    await this.start();   // reconnects if an earlier start failed (offline); no-op when already connected
     let wire: OfferingsWire | null = null;
     try {
       wire = await this.post("offerings", {}, ctx);

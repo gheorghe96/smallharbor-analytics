@@ -286,6 +286,7 @@ const issues = [
   ["purchase throws rejected (invalid_signature / wrong_bundle)", "The server only accepts transactions Apple/Google signed for this app. Check the iOS bundle id and Android package name under Products & offerings > Store ids, and test with a real sandbox / license-tester account (Xcode .storekit files work in Debug builds only)."],
   ["Prices missing for a package", "The store product id in the offering does not exist or is not approved in App Store Connect / Play Console. Android subscriptions use productId:basePlanId."],
   ["Entitlement stays off after a purchase on Android", "Install the app from the Play internal-testing link (Play Billing does not work for sideloaded builds) and grant the Smallharbor service account access to the app in Play Console."],
+  ["No prices or packages when the app starts offline (Android)", "Google Play Billing needs a network, so the offerings cannot load; isEntitled still answers from the cache. The SDK reconnects by itself and Store.offerings() retries on demand. In React Native, reload the offerings from Store.onReady(() => …) so the paywall fills in when the connection returns."],
   ["pro turns off while offline", "A paid purchase made offline unlocks locally for up to 24 hours; after that it must reach the server once. Cached entitlements otherwise last until their expiry, at most 7 days."],
 ];
 </script>

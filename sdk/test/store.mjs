@@ -163,6 +163,36 @@ await Store.purchase(aoff.packages[1]);
 assert.equal(hits.find((h) => h.route === "validate").body.productType, "inapp");
 console.log("android: offer token, token validation, lifetime inapp: ok");
 
+// offline at launch: start() fails, then the store reconnects on its own (backoff), and offerings()/onReady recover
+fresh();
+sdk.init({ appKey: KEY, endpoint: "http://x/functions/v1/ingest", storage, fetch: fakeFetch, flushIntervalSec: 3600 });
+const flaky = fakeAdapter("android");
+let tries = 0;
+flaky.connect = async () => { tries++; if (tries < 3) throw new Error("Billing client not ready"); };
+_store.setAdapter(flaky);
+_store.engine.retryBaseMs = 10;
+let ready = 0;
+Store.onReady(() => { ready++; });
+await assert.rejects(Store.start(), (e) => e.code === "billing_unavailable");
+await new Promise((r) => setTimeout(r, 200));
+assert.ok(tries >= 3, "retried in the background: " + tries);
+assert.equal(ready, 1, "onReady fired once when the connection came back");
+assert.ok((await Store.offerings()).packages.length > 0);
+
+// offerings() on its own reconnects too (paywall opened right after an offline launch)
+fresh();
+sdk.init({ appKey: KEY, endpoint: "http://x/functions/v1/ingest", storage, fetch: fakeFetch, flushIntervalSec: 3600 });
+const lazy = fakeAdapter("android");
+let up = false;
+lazy.connect = async () => { if (!up) throw new Error("Billing client not ready"); };
+_store.setAdapter(lazy);
+_store.engine.retryBaseMs = 60_000;   // no background retry during this check
+await assert.rejects(Store.offerings(), (e) => e.code === "billing_unavailable");
+up = true;
+assert.ok((await Store.offerings()).packages.length > 0, "second offerings() reconnects without a manual start()");
+_store.engine.retryBaseMs = 3000;
+console.log("offline start: background retry, onReady, lazy reconnect: ok");
+
 // without an IAP library: a clear error, never a crash
 fresh();
 sdk.init({ appKey: KEY, endpoint: "http://x/functions/v1/ingest", storage, fetch: fakeFetch, flushIntervalSec: 3600 });

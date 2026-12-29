@@ -113,9 +113,14 @@ export const Store = {
   /** Whether the user has this entitlement right now. Instant and offline-safe: answers from the cache. */
   isEntitled: (key: string): boolean => engine.isEntitled(key),
   entitlements: (): Entitlements => engine.entitlements(),
+  /** Calls back each time the store connection is (re)established, so a paywall that opened offline can reload its offerings. */
+  onReady: (cb: () => void): (() => void) => engine.onReady(cb),
   /** Calls back now and on every change. Returns the unsubscribe function. */
   subscribe: (cb: (e: Entitlements) => void): (() => void) => engine.subscribe(cb),
 };
 
 /** @internal tests */
 export const _store = { engine, setAdapter(a: IapAdapter | null) { adapterOverride = a; engine.stop(); } };
+
+// Back in the foreground after being offline: reconnect to the store right away instead of waiting for the next backoff.
+RN?.AppState?.addEventListener?.("change", (st: string) => { if (st === "active") engine.retryNow(); });

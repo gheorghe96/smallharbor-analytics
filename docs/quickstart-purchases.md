@@ -143,6 +143,8 @@ export default function Paywall() {
 
 Same behaviour as native: `purchase` resolves `success` only when the package's entitlement is really active (otherwise it throws `StoreError` with code `not_active`), the store transaction is finished only after the server accepted it, and a paid purchase made while offline unlocks locally for at most 24 hours. `Store.logIn(accountId)` / `Store.logOut()` work as on native. Without `expo-iap` installed `Store.start()` rejects with code `no_iap_library` (analytics keep working).
 
+**Offline at launch.** If the store can't be reached (Play Billing needs a network), `Store.start()` rejects with `billing_unavailable`, `isEntitled` keeps answering from the cache, and the SDK reconnects by itself (3 s, 6 s, 12 s … up to 8 tries, and again whenever the app returns to the foreground). `Store.offerings()` also reconnects on demand. `Store.onReady(cb)` fires each time the connection comes back, so a paywall that opened offline can reload its offerings. On Android the native `Store` does the same sync retry at launch and on foreground; iOS needs nothing because StoreKit works offline.
+
 ## 5. Check it worked
 
 - Dashboard → *Subscriptions*: the subscription appears (Debug toggle for sandbox/test purchases).

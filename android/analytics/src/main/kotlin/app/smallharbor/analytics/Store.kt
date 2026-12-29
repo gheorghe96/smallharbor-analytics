@@ -1,6 +1,7 @@
 package app.smallharbor.analytics
 
 import android.app.Activity
+import android.app.Application
 import android.content.Context
 import com.android.billingclient.api.AcknowledgePurchaseParams
 import com.android.billingclient.api.BillingClient
@@ -22,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -86,9 +88,41 @@ object Store {
             appContext = context.applicationContext
             storage = SharedPreferencesStorage(context.applicationContext)
         }
+        syncWithRetry()
+        // Back in the foreground (e.g. after being offline): sync again if the last attempt failed or is older than a minute.
+        (context.applicationContext as? Application)?.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            private var visible = 0
+            override fun onActivityStarted(activity: Activity) {
+                if (visible++ == 0 && System.currentTimeMillis() - lastSyncOk > 60_000) syncWithRetry()
+            }
+            override fun onActivityStopped(activity: Activity) { if (visible > 0) visible-- }
+            override fun onActivityCreated(activity: Activity, savedInstanceState: android.os.Bundle?) {}
+            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, outState: android.os.Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {}
+        })
+    }
+
+    private val syncing = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var lastSyncOk = 0L
+
+    /**
+     * Validates what the user owns and refreshes entitlements. If Google Play Billing or the backend is unreachable
+     * (offline at launch), tries again after 5 s, 10 s, 20 s ... up to six attempts. Only one run at a time.
+     */
+    private fun syncWithRetry() {
+        if (!syncing.compareAndSet(false, true)) return
         scope.launch {
-            runCatching { validateOwned(track = null) }
-            runCatching { refresh() }
+            try {
+                var wait = 5_000L
+                repeat(6) {
+                    val ok = runCatching { validateOwned(track = null); refresh(); true }.getOrDefault(false)
+                    if (ok) { lastSyncOk = System.currentTimeMillis(); return@launch }
+                    delay(wait)
+                    wait = minOf(wait * 2, 60_000L)
+                }
+            } finally { syncing.set(false) }
         }
     }
 

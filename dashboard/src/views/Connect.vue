@@ -44,6 +44,10 @@ function disconnect() { clearProject(); window.location.reload(); }
         values it prints.
       </p>
       <pre class="code" style="margin: 0 0 18px">npx @smallharbor/cli init --project-ref YOUR_PROJECT_REF --email you@example.com</pre>
+      <p class="note" style="margin: -6px 0 16px">
+        <b>Project ref:</b> the 20 letters at the start of your project URL (<code>abcdefghijklmnopqrst</code>.supabase.co), also under Supabase → Project Settings → General → Reference ID.
+        The URL and the publishable key are on the project's <b>Connect</b> button.
+      </p>
       <el-form label-position="top" @submit.prevent="connect">
         <el-form-item label="Project URL"><el-input v-model="url" size="large" placeholder="https://abcdefgh.supabase.co" autocomplete="off" /></el-form-item>
         <el-form-item label="Anon / publishable key"><el-input v-model="key" size="large" placeholder="sb_publishable_… or eyJ…" autocomplete="off" @keyup.enter="connect" /></el-form-item>

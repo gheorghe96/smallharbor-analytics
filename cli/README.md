@@ -16,6 +16,8 @@ npx @smallharbor/cli dashboard
 | `play --service-account key.json` | Stores the Google Play validation key as a project secret |
 | `dashboard` | Serves the dashboard on `http://localhost:4173/dashboard/` (loopback only) |
 
+The project ref is the 20 letters at the start of your project URL (`abcdefghijklmnopqrst.supabase.co`), also shown in Supabase → Project Settings → General → Reference ID.
+
 Requirements: Node 18+, the Supabase CLI (or `npx` fetches it), and a Supabase project you own. Free plan projects pause after a week of inactivity; use a paid plan for a live app.
 
 Set `SMALLHARBOR_ADMIN_PASSWORD` to avoid the interactive password prompt (CI). Passwords and keys are never written to disk by the CLI.

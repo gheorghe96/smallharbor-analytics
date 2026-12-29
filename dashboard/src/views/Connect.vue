@@ -43,7 +43,7 @@ function disconnect() { clearProject(); window.location.reload(); }
         Smallharbor runs in <b>your own Supabase project</b>, so your data never leaves your account. Run the installer once, then paste the two
         values it prints.
       </p>
-      <pre class="code">npx @smallharbor/cli init --project-ref YOUR_PROJECT_REF</pre>
+      <pre class="code" style="margin: 0 0 18px">npx @smallharbor/cli init --project-ref YOUR_PROJECT_REF --email you@example.com</pre>
       <el-form label-position="top" @submit.prevent="connect">
         <el-form-item label="Project URL"><el-input v-model="url" size="large" placeholder="https://abcdefgh.supabase.co" autocomplete="off" /></el-form-item>
         <el-form-item label="Anon / publishable key"><el-input v-model="key" size="large" placeholder="sb_publishable_… or eyJ…" autocomplete="off" @keyup.enter="connect" /></el-form-item>
@@ -67,6 +67,5 @@ function disconnect() { clearProject(); window.location.reload(); }
 .logo { width: 44px; height: 44px; display: grid; place-items: center; background: var(--sh-accent); color: #fff; border-radius: 12px; font-size: 22px; }
 h2 { margin: 16px 0 4px; font-size: 22px; }
 .muted { color: var(--sh-muted); font-size: 14px; line-height: 1.55; margin: 0 0 14px; }
-.code { background: var(--sh-hover); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; overflow-x: auto; margin: 0 0 18px; }
 .note { color: var(--sh-muted); font-size: 12.5px; line-height: 1.5; margin: 16px 0 6px; }
 </style>

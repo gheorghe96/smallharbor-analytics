@@ -48,6 +48,10 @@ export interface Package {
   displayPrice: string;
   price?: number;
   currency?: string;
+  /** Credits one purchase adds (a pack, or each paid period of a subscription); 0 when the package gives none. */
+  credits: number;
+  /** A credit pack: a one-time purchase that can be bought again and again. */
+  consumable: boolean;
   /** @internal */
   _product: StoreProduct;
   /** @internal */
@@ -56,8 +60,29 @@ export interface Package {
 
 export interface Offering { key: string; packages: Package[] }
 
+/** A user's credit wallet. Spent in this order: subscription, extra, bonus. */
+export interface Credits {
+  /** Credits from the active subscription. They end with it. */
+  subscription: number;
+  /** Credits from bought packs. They do not expire. */
+  extra: number;
+  /** Credits you gave (promotions, support). */
+  bonus: number;
+  total: number;
+  /** When subscription credits end, if they do. */
+  nextExpiry: Date | null;
+}
+
 export type Outcome =
-  | { status: "success"; entitlements: Entitlements }
+  | {
+    status: "success"; entitlements: Entitlements;
+    /** The wallet after the purchase, when the app uses credits. */
+    credits?: Credits;
+    /** Credits this purchase added. 0 when they have not arrived yet (see `creditsPending`). */
+    grantedCredits?: number;
+    /** Paid, but the backend could not be reached: the credits are added the next time the app starts online. */
+    creditsPending?: boolean;
+  }
   | { status: "cancelled" }
   /** Waiting for approval (Ask to Buy, slow payment). The entitlement arrives through `subscribe`. */
   | { status: "pending" };
@@ -99,8 +124,8 @@ export interface IapAdapter {
   getOwned(): Promise<StorePurchase[]>;
   /** Asks the store to re-sync purchases (iOS: App Store sign-in prompt). */
   sync(): Promise<void>;
-  /** Tells the store the purchase was delivered (iOS finish, Android acknowledge). */
-  finish(p: StorePurchase, lifetime: boolean): Promise<void>;
+  /** Tells the store the purchase was delivered (iOS finish, Android acknowledge; a consumable is consumed so it can be bought again). */
+  finish(p: StorePurchase, lifetime: boolean, consumable?: boolean): Promise<void>;
 }
 
 // ---------------------------------------------------------------- wire + cache
@@ -110,7 +135,9 @@ interface OfferingsWire {
   current: { key: string; packages: PkgWire[] } | null;
   offerings: { key: string; packages: PkgWire[] }[];
 }
-interface PkgWire { id: string; kind: string; appleProductId: string | null; googleProductId: string | null; entitlements?: string[] }
+interface PkgWire { id: string; kind: string; appleProductId: string | null; googleProductId: string | null; entitlements?: string[]; credits?: number; consumable?: boolean }
+interface CreditsWire { subscription: number; extra: number; bonus: number; total: number; nextExpiry: string | null }
+interface CreditsCache { userId: string; account: string | null; balance: CreditsWire }
 
 interface Snapshot {
   userId: string; account: string | null;
@@ -123,6 +150,7 @@ interface Snapshot {
 
 const K_SNAPSHOT = "@smallharbor/store/snapshot";
 const K_OFFERINGS = "@smallharbor/store/offerings";
+const K_CREDITS = "@smallharbor/store/credits";
 /** An optimistic (offline) grant is trusted for at most this long. */
 export const LOCAL_GRACE_MS = 24 * 3600 * 1000;
 const KINDS = new Set(["weekly", "monthly", "two_month", "three_month", "six_month", "annual", "lifetime"]);
@@ -132,6 +160,11 @@ function parseTime(s: string | null | undefined): number | null {
   const t = Date.parse(s.replace(/(\.\d{3})\d+/, "$1"));
   return Number.isNaN(t) ? null : t;
 }
+
+function toCredits(w: CreditsWire): Credits {
+  return { subscription: w.subscription, extra: w.extra, bonus: w.bonus, total: w.total, nextExpiry: w.nextExpiry ? new Date(parseTime(w.nextExpiry) ?? 0) : null };
+}
+const validBalance = (b: any): b is CreditsWire => !!b && ["subscription", "extra", "bonus", "total"].every((k) => typeof b[k] === "number");
 
 function toPublic(snap: Snapshot): Entitlements {
   const out: Entitlements = {};
@@ -179,6 +212,10 @@ export class StoreEngine {
   /** Debug builds only: Xcode StoreKit-file transactions are unlocked locally (the server cannot verify them). */
   private overlay: Record<string, Snapshot["entitlements"][string]> = {};
   private packages = new Map<string, Package>(); // package id -> package, from the last offerings()
+  private wallet: CreditsCache | null = null;
+  private walletLoaded = false;
+  private creditListeners = new Set<(c: Credits | null) => void>();
+  private consumables = new Set<string>(); // store product ids of credit packs, learned from offerings
   private now: () => number;
   private log: (...a: any[]) => void;
 
@@ -214,6 +251,67 @@ export class StoreEngine {
     for (const cb of Array.from(this.listeners)) { try { cb(e); } catch { /* ignore */ } }
   }
 
+  // ---- credits (wallet)
+
+  private walletNow(): CreditsCache | null {
+    const id = this.d.identity();
+    const w = this.wallet;
+    return w && id.userId && w.userId === id.userId && w.account === id.account ? w : null;
+  }
+
+  /** The last known balance, instantly and offline. Null when the app has no credits or none has been fetched yet. */
+  cachedCredits(): Credits | null { const w = this.walletNow(); return w ? toCredits(w.balance) : null; }
+
+  /**
+   * Whether the last known balance covers `cost`. Instant, for enabling or disabling a button. It is advisory: your
+   * backend must still spend the credits (spending is checked there, never in the app).
+   */
+  canAfford(cost: number): boolean {
+    const w = this.walletNow();
+    return !!w && Number.isFinite(cost) && cost >= 0 && w.balance.total >= cost;
+  }
+
+  /** Calls back now and whenever the balance changes (a purchase, a refresh). Receives null while there is none. */
+  subscribeCredits(cb: (c: Credits | null) => void): () => void {
+    this.creditListeners.add(cb);
+    try { cb(this.cachedCredits()); } catch { /* ignore */ }
+    return () => { this.creditListeners.delete(cb); };
+  }
+
+  private emitCredits() {
+    const c = this.cachedCredits();
+    for (const cb of Array.from(this.creditListeners)) { try { cb(c); } catch { /* ignore */ } }
+  }
+
+  private async setWallet(balance: CreditsWire | null, ctx: StoreContext) {
+    const id = this.d.identity();
+    if (id.userId !== ctx.userId || id.account !== ctx.account) return;   // the user changed while the answer was in flight
+    this.wallet = balance ? { userId: ctx.userId, account: ctx.account, balance } : null;
+    try {
+      if (this.wallet) await ctx.storage.setItem(K_CREDITS, JSON.stringify(this.wallet));
+      else await ctx.storage.removeItem?.(K_CREDITS);
+    } catch { /* ignore */ }
+    this.emitCredits();
+  }
+
+  /**
+   * Fetches the wallet from the backend. Returns null when the app does not use credits. Offline it returns the last
+   * known balance instead of failing.
+   */
+  async credits(): Promise<Credits | null> {
+    const ctx = await this.ctx();
+    await this.load(ctx.storage);
+    try {
+      const data = await this.post("credits", {}, ctx);
+      if (!data?.enabled || !validBalance(data.credits)) { await this.setWallet(null, ctx); return null; }
+      await this.setWallet(data.credits, ctx);
+      return this.cachedCredits();
+    } catch (e) {
+      if (e instanceof StoreError && e.code === "network") return this.cachedCredits();
+      throw e;
+    }
+  }
+
   // ---- storage
 
   private async ctx(): Promise<StoreContext> {
@@ -226,6 +324,10 @@ export class StoreEngine {
     if (this.loaded) return;
     this.loaded = true;
     try { const raw = await storage.getItem(K_SNAPSHOT); if (raw) this.snapshot = JSON.parse(raw); } catch { /* start empty */ }
+    if (!this.walletLoaded) {
+      this.walletLoaded = true;
+      try { const raw = await storage.getItem(K_CREDITS); if (raw) this.wallet = JSON.parse(raw); } catch { /* none */ }
+    }
   }
 
   private async persist(storage: KeyValueStorage) {
@@ -390,7 +492,7 @@ export class StoreEngine {
       .filter((x): x is { p: PkgWire; store: string } => !!x.store);
     const items = wanted.map(({ p, store }) => {
       const [productId, basePlanId] = a.platform === "android" ? store.split(":") : [store, undefined];
-      return { productId, subscription: p.kind !== "lifetime", basePlanId: basePlanId || undefined };
+      return { productId, subscription: p.kind !== "lifetime" && !p.consumable, basePlanId: basePlanId || undefined };
     });
     const products = await a.getProducts(items);
     const out: Package[] = [];
@@ -403,7 +505,9 @@ export class StoreEngine {
       const pkg: Package = {
         id: p.id, kind, entitlements: p.entitlements ?? [], productId: store, title: pr.title,
         displayPrice: pr.displayPrice, price: pr.price, currency: pr.currency, _product: pr, _lifetime: kind === "lifetime",
+        credits: Number(p.credits ?? 0) || 0, consumable: p.consumable === true,
       };
+      if (pkg.consumable) this.consumables.add(it.productId);
       out.push(pkg);
       this.packages.set(pkg.id, pkg);
     }
@@ -451,7 +555,8 @@ export class StoreEngine {
     if (this.handling.has(p.transactionId)) return;
     this.handling.add(p.transactionId);
     try {
-      const ents = await this.validateAndFinish(p, mine?.pkg._lifetime ?? this.isLifetime(p.productId));
+      const res = await this.validateAndFinish(p, mine?.pkg._lifetime ?? this.isLifetime(p.productId));
+      const ents = res.ents;
       if (mine) {
         const need = mine.pkg.entitlements;
         if (need.length > 0 && !need.some((k) => ents[k]?.active)) {
@@ -460,7 +565,13 @@ export class StoreEngine {
           mine.reject(new StoreError("not_active", "The purchase did not unlock anything (an expired transaction came back)"));
         } else {
           this.d.track("purchase_completed", { productId: mine.pkg.productId, package: mine.pkg.kind });
-          mine.resolve({ status: "success", entitlements: ents });
+          const wallet = this.cachedCredits();
+          mine.resolve({
+            status: "success", entitlements: ents,
+            ...(wallet ? { credits: wallet } : {}),
+            ...(res.granted !== undefined ? { grantedCredits: res.granted } : {}),
+            ...(res.creditsPending ? { creditsPending: true } : {}),
+          });
         }
       }
     } catch (e) {
@@ -479,22 +590,29 @@ export class StoreEngine {
   }
 
   /** Sends one purchase to the server and only then tells the store it was delivered. */
-  private async validateAndFinish(p: StorePurchase, lifetime: boolean): Promise<Entitlements> {
+  private async validateAndFinish(p: StorePurchase, lifetime: boolean): Promise<{ ents: Entitlements; granted?: number; creditsPending?: boolean }> {
     const ctx = await this.ctx();
     const a = this.d.adapter()!;
     let ents: Entitlements;
+    let consumable = this.consumables.has(p.productId);
+    let granted: number | undefined;
     try {
       const body = a.platform === "ios"
         ? { signedTransaction: p.token }
         : { purchaseToken: p.token, productId: p.productId, ...(lifetime ? { productType: "inapp" } : {}) };
       const data = await this.post("validate", body, ctx);
       ents = await this.accept(data, ctx);
-      if (data?.pending) return ents; // the store says it is not paid yet: do not finish
+      if (data?.consumable === true) consumable = true;
+      if (validBalance(data?.credits)) await this.setWallet(data.credits, ctx);
+      if (typeof data?.grantedCredits === "number") granted = data.grantedCredits;
+      if (data?.pending) return { ents, granted }; // the store says it is not paid yet: do not finish
     } catch (e) {
       if (e instanceof StoreError && e.code === "network") {
         // Paid, confirmed by the store, but the backend is unreachable: unlock now, leave it unfinished so it is
-        // re-validated on the next launch.
-        return this.grantLocally(p.productId, p.expiresAtMs, ctx);
+        // re-validated on the next launch. Credits only ever come from the server, so a pack stays unfinished and
+        // adds its credits then (the server counts each transaction once).
+        if (consumable) return { ents: this.entitlements(), granted: 0, creditsPending: true };
+        return { ents: this.grantLocally(p.productId, p.expiresAtMs, ctx) };
       }
       if (e instanceof StoreError && e.code === "rejected" && e.message === "invalid_signature" && ctx.debug && a.platform === "ios"
           && decodeJwsPayload(p.token)?.environment === "Xcode") {
@@ -504,12 +622,13 @@ export class StoreEngine {
         const info = { active: true, productId: p.productId, expiresAt: p.expiresAtMs ?? null, willRenew: true, isTrial: false };
         for (const k of keys) this.overlay[k] = info;
         await a.finish(p, lifetime).catch(() => {});
-        return this.grantLocally(p.productId, p.expiresAtMs, ctx);
+        return { ents: this.grantLocally(p.productId, p.expiresAtMs, ctx) };
       }
       throw e;
     }
-    await a.finish(p, lifetime).catch((e) => this.log("finish failed", String(e)));
-    return ents;
+    // Only now, with the server's answer in hand: a pack is consumed so it can be bought again.
+    await a.finish(p, lifetime, consumable).catch((e) => this.log("finish failed", String(e)));
+    return { ents, granted };
   }
 
   /** Validates everything the store says the user owns (new phone, reinstall, renewals while the app was closed). */
@@ -552,6 +671,9 @@ export class StoreEngine {
     const ctx = await this.ctx();
     const data = await this.post("login", {}, ctx);
     await this.accept(data, ctx);
+    // The account's wallet may differ from the device's: show the right one (only for apps that use credits).
+    if (this.wallet) void this.credits().catch(() => {});
+    else this.emitCredits();
   }
 
   /** Forgets the cached entitlements (the caller resets the analytics identity). */
@@ -562,6 +684,9 @@ export class StoreEngine {
     const learned = this.snapshot?.productEntitlements ?? {};
     this.snapshot = { userId: "", account: null, entitlements: {}, cacheUntil: 0, productEntitlements: learned };
     if (c) await c.storage.setItem(K_SNAPSHOT, JSON.stringify(this.snapshot)).catch(() => {});
+    this.wallet = null;
+    if (c) await c.storage.removeItem(K_CREDITS).catch(() => {});
     this.emit();
+    this.emitCredits();
   }
 }

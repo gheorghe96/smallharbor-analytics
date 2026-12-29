@@ -4,6 +4,6 @@ export {
 } from "./core";
 export type { InitOptions, KeyValueStorage, PurchaseInfo } from "./core";
 export { Store, StoreError, expoIapAdapter, _store } from "./store";
-export type { Entitlements, EntitlementInfo, Offering, Package, PackageKind, Outcome, StoreErrorCode } from "./store";
-export { useEntitlement } from "./react";
+export type { Entitlements, EntitlementInfo, Credits, Offering, Package, PackageKind, Outcome, StoreErrorCode } from "./store";
+export { useEntitlement, useCredits } from "./react";
 export { useTrackScreen, TrackScreen } from "./react";

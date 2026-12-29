@@ -3,10 +3,10 @@ declare const require: any;
 
 import { _identity, _log, _storeContext, identify, reset, track } from "./core";
 import { StoreEngine } from "./store-core";
-import type { IapAdapter, Offering, Outcome, Entitlements, PurchaseFailure, StoreProduct, StorePurchase } from "./store-core";
+import type { IapAdapter, Offering, Outcome, Entitlements, Credits, PurchaseFailure, StoreProduct, StorePurchase } from "./store-core";
 
 export { StoreError } from "./store-core";
-export type { Entitlements, EntitlementInfo, Offering, Outcome, Package, PackageKind, StoreErrorCode, StoreProduct } from "./store-core";
+export type { Entitlements, EntitlementInfo, Credits, Offering, Outcome, Package, PackageKind, StoreErrorCode, StoreProduct } from "./store-core";
 
 // Metro only resolves require("literal") calls that sit directly inside a try block (optional dependencies).
 let RN: any = null;
@@ -75,7 +75,7 @@ export function expoIapAdapter(iap: any, os: "ios" | "android"): IapAdapter {
     },
     async getOwned() { return ((await iap.getAvailablePurchases()) ?? []).map(toPurchase).filter((p: StorePurchase) => p.token); },
     async sync() { await iap.restorePurchases(); },
-    async finish(p, lifetime) { await iap.finishTransaction({ purchase: p.raw, isConsumable: false }); void lifetime; },
+    async finish(p, lifetime, consumable) { await iap.finishTransaction({ purchase: p.raw, isConsumable: consumable === true }); void lifetime; },
   };
 }
 
@@ -115,6 +115,20 @@ export const Store = {
   entitlements: (): Entitlements => engine.entitlements(),
   /** Calls back each time the store connection is (re)established, so a paywall that opened offline can reload its offerings. */
   onReady: (cb: () => void): (() => void) => engine.onReady(cb),
+  /**
+   * The user's credit wallet from the backend, or null when this app does not use credits. Offline it returns the
+   * last known balance. Credits are optional: apps with only subscriptions never call this.
+   */
+  credits: (): Promise<Credits | null> => engine.credits(),
+  /** The last known wallet, instantly and offline (null until `credits()` or a purchase has fetched it). */
+  cachedCredits: (): Credits | null => engine.cachedCredits(),
+  /**
+   * Whether the last known balance covers `cost`: for showing or disabling a "Generate" button. Advisory only: the
+   * real check and charge happen on your backend with a server key, never in the app.
+   */
+  canAfford: (cost: number): boolean => engine.canAfford(cost),
+  /** Calls back now and on every balance change (purchases, `credits()`). Returns the unsubscribe function. */
+  subscribeCredits: (cb: (c: Credits | null) => void): (() => void) => engine.subscribeCredits(cb),
   /** Calls back now and on every change. Returns the unsubscribe function. */
   subscribe: (cb: (e: Entitlements) => void): (() => void) => engine.subscribe(cb),
 };

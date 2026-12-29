@@ -53,7 +53,7 @@ const deps: Deps = {
     if (error) throw error;
     // product id -> the entitlement keys it grants, so the device can work out what a purchase unlocks even offline
     const { data: prods, error: e2 } = await db.from("analytics_products")
-      .select("product_id,analytics_product_entitlements(analytics_entitlements(key))")
+      .select("product_id,kind,credits,analytics_product_entitlements(analytics_entitlements(key))")
       .eq("app_id", appId);
     if (e2) throw e2;
     const grants = new Map<string, Set<string>>();
@@ -62,12 +62,19 @@ const deps: Deps = {
       for (const pe of (p as any).analytics_product_entitlements ?? []) if (pe.analytics_entitlements?.key) set.add(pe.analytics_entitlements.key);
       grants.set(p.product_id, set);
     }
+    const info = new Map<string, { kind: string; credits: number }>();
+    for (const p of prods ?? []) info.set((p as any).product_id, { kind: (p as any).kind, credits: Number((p as any).credits ?? 0) });
+    const extra = (...ids: (string | null)[]) => {
+      const hit = ids.map((id) => (id ? info.get(id) : undefined)).find((x) => x);
+      return hit ? { ...(hit.credits > 0 ? { credits: hit.credits } : {}), ...(hit.kind === "consumable" ? { consumable: true } : {}) } : {};
+    };
     const keysFor = (...ids: (string | null)[]) => [...new Set(ids.flatMap((id) => (id ? [...(grants.get(id) ?? [])] : [])))].sort();
     const all: Offering[] = (data ?? []).map((o: any) => ({
       key: o.key,
       packages: [...(o.analytics_packages ?? [])].sort((a: any, b: any) => a.position - b.position).map((p: any) => ({
         id: p.id, kind: p.kind, appleProductId: p.apple_product_id, googleProductId: p.google_product_id,
         entitlements: keysFor(p.apple_product_id, p.google_product_id),
+        ...extra(p.apple_product_id, p.google_product_id),
       })),
     }));
     const cur = (data ?? []).find((o: any) => o.is_current);

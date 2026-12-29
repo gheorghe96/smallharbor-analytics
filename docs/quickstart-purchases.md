@@ -172,3 +172,7 @@ Same behaviour as native: `purchase` resolves `success` only when the package's 
 | `rejected("play_not_configured")` | The backend has no Play service account secret |
 | Offering has no packages | Product ids don't exist in the store (or not approved/active), or a Google id is missing `:basePlanId` |
 | `isEntitled` stays false after a purchase | Product isn't attached to an entitlement in *Products & offerings* |
+
+## Credits (optional)
+
+Apps that charge credits per request (image or video generation) turn on **Credits** in the dashboard, give subscriptions credits per period and add *Credit pack* products. In React Native / Expo: `await Store.credits()`, `Store.canAfford(cost)` (UI only), `useCredits()`, and `Store.purchase(pack)` for packs (`out.grantedCredits`). The charge itself is made by your backend with a server key. Swift and Kotlin helpers are not built yet.

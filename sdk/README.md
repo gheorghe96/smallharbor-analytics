@@ -80,3 +80,20 @@ The SDK sends a random device-generated UUID, platform, OS and app version, devi
 Needs the backend from the Smallharbor Analytics repo (Supabase schema + `ingest` function).
 
 MIT
+
+## Credits (optional wallet)
+
+For apps where each request costs credits. Turn it on in the dashboard (Credits tab), give products their credits, then:
+
+```ts
+import { Store, useCredits } from "@smallharbor/analytics";
+
+const wallet = await Store.credits();   // null when the app has no credits; offline: last known balance
+Store.canAfford(15);                    // instant, for enabling a button; advisory only
+const live = useCredits();              // hook: follows purchases and refreshes
+
+const pack = (await Store.offerings())!.packages.find((p) => p.consumable)!;   // pack.credits = credits per purchase
+const out = await Store.purchase(pack); // out.grantedCredits, out.credits; creditsPending when offline
+```
+
+Spending is done by your backend with a server key (`credits-check`, `credits-spend`, `credits-refund`); see the dashboard Docs.

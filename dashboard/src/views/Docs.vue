@@ -419,7 +419,18 @@ const issues = [
           <tr><td><code>credits-balance</code></td><td><code>{ accountId | userId }</code> returns the balance by kind.</td></tr>
           <tr><td><code>credits-grant</code></td><td><code>{ accountId | userId, amount, note?, key? }</code> adds bonus credits; a repeated <code>key</code> is applied once.</td></tr>
         </table>
-        <p class="hint"><code>accountId</code> is the id you pass to <code>logIn</code>; use <code>userId</code> (the app user id) for users without accounts. A wallet belongs to one user; after <code>logIn</code> an anonymous wallet joins the account's. Refunded purchases take back the credits they gave that were not spent yet. The balance also shows in the app: <code>POST /functions/v1/sdk/credits</code> with the app key and <code>appUserId</code> (read only). SDK helpers (<code>Store.credits()</code>, <code>Store.canAfford(cost)</code>, buying packs) are the next release.</p>
+        <p class="hint"><code>accountId</code> is the id you pass to <code>logIn</code>; use <code>userId</code> (the app user id) for users without accounts. A wallet belongs to one user; after <code>logIn</code> an anonymous wallet joins the account's. Refunded purchases take back the credits they gave that were not spent yet. The balance also shows in the app: <code>POST /functions/v1/sdk/credits</code> with the app key and <code>appUserId</code> (read only).</p>
+        <h3>In the app (React Native / Expo, 0.5.0)</h3>
+        <pre class="code">const wallet = await Store.credits();          // null when the app has no credits; offline: last known balance
+wallet?.total;  wallet?.subscription;  wallet?.extra;  wallet?.nextExpiry
+
+Store.canAfford(15);                           // instant, from the last known balance: enable or disable the button
+const live = useCredits();                     // React hook, follows purchases
+
+// Buy a pack: package.credits tells you what it adds; it is consumed only after the server confirmed the grant.
+const pack = offering.packages.find((p) => p.consumable);
+const out = await Store.purchase(pack);       // out.grantedCredits, out.credits (creditsPending if the backend was unreachable)</pre>
+        <p class="hint"><code>canAfford</code> is only for the interface. Charging happens on your backend with the server key, so a modified app cannot give itself credits. Swift and Kotlin follow.</p>
       </section>
 
       <section id="notifications">

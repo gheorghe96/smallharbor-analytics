@@ -20,7 +20,8 @@ export interface Play {
   product(pkg: string, productId: string, token: string): Promise<InApp>;
 }
 export interface Entitlements { [key: string]: { active: boolean; productId: string; expiresAt: string | null; willRenew: boolean; isTrial: boolean } }
-export interface Offering { key: string; packages: { id: string; kind: string; appleProductId: string | null; googleProductId: string | null; entitlements: string[] }[] }
+/** `credits`: what one purchase adds to the wallet (a pack, or each paid period of a subscription). `consumable`: a credit pack, bought again and again. */
+export interface Offering { key: string; packages: { id: string; kind: string; appleProductId: string | null; googleProductId: string | null; entitlements: string[]; credits?: number; consumable?: boolean }[] }
 
 export interface Balance { subscription: number; extra: number; bonus: number; total: number; nextExpiry: string | null }
 /** The wallet. Present only where the deployment has it; the app must also have credits switched on. */

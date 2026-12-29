@@ -1,6 +1,6 @@
 # Smallharbor Wallet: design (draft v1)
 
-Status: backend built and tested 2026-12-29 (migration 0017, `sdk` routes, `supabase/tests/wallet_scenarios.sql`); not yet applied to production. Dashboard and SDKs are next. Decisions in section 10.
+status: backend applied to production (0017, 0018); dashboard built; JS SDK built (0.5.0); Swift and Kotlin not yet
 Motivating app: Pixby (generates images and videos; each request costs credits).
 
 Goal: a developer defines credit products in the dashboard; users get credits from subscriptions

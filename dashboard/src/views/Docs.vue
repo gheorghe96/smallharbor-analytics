@@ -430,7 +430,7 @@ const live = useCredits();                     // React hook, follows purchases
 // Buy a pack: package.credits tells you what it adds; it is consumed only after the server confirmed the grant.
 const pack = offering.packages.find((p) => p.consumable);
 const out = await Store.purchase(pack);       // out.grantedCredits, out.credits (creditsPending if the backend was unreachable)</pre>
-        <p class="hint"><code>canAfford</code> is only for the interface. Charging happens on your backend with the server key, so a modified app cannot give itself credits. Kotlin follows.</p>
+        <p class="hint"><code>canAfford</code> is only for the interface. Charging happens on your backend with the server key, so a modified app cannot give itself credits.</p>
         <h3>In the app (Swift, from the next tag)</h3>
         <pre class="code">let wallet = try await Store.credits()         // nil when the app has no credits; offline: last known balance
 wallet?.total; wallet?.subscription; wallet?.extra; wallet?.nextExpiry
@@ -444,6 +444,20 @@ switch try await Store.purchasePack(pack) {
 case .success(let granted, let balance, let creditsPending): ...        // creditsPending: paid, backend unreachable
 case .cancelled, .pending: ...
 }</pre>
+        <h3>In the app (Kotlin, from the next tag)</h3>
+        <pre class="code">val wallet = Store.credits()                   // null when the app has no credits; offline: last known balance
+wallet?.total; wallet?.subscription; wallet?.extra; wallet?.nextExpiryMillis
+
+Store.canAfford(15)                            // instant, from the last known balance: enable or disable the button
+Store.creditUpdates.collect { wallet -> ... }  // current wallet now (null if none), then on every change
+
+// Buy a pack: it is consumed only after the backend confirmed the grant.
+val pack = offerings.current!!.packages.first { it.isConsumable }       // pack.credits = credits per purchase
+when (val r = Store.purchasePack(activity, pack)) {
+    is PackOutcome.Success -> r.granted; r.balance; r.creditsPending     // creditsPending: paid, backend unreachable
+    PackOutcome.Cancelled, PackOutcome.Pending -> ...
+}</pre>
+        <p class="hint">Create a pack as a <i>consumable</i> product in App Store Connect and as a one-time product in Google Play. The Swift and Kotlin helpers ship with the next release tag (0.5.0).</p>
       </section>
 
       <section id="notifications">

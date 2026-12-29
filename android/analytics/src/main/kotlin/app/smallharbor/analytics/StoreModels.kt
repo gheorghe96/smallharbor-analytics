@@ -42,8 +42,40 @@ enum class PackageKind(internal val wire: String) {
     companion object { internal fun of(wire: String) = entries.firstOrNull { it.wire == wire } ?: CUSTOM }
 }
 
+/** A user's credit wallet. Spent in this order: subscription, extra, bonus. */
+data class Credits(
+    /** Credits from the active subscription. They end with it. */
+    val subscription: Int,
+    /** Credits from bought packs. They do not expire. */
+    val extra: Int,
+    /** Credits you gave (promotions, support). */
+    val bonus: Int,
+    val total: Int,
+    /** Epoch millis when the subscription credits end, if they do. */
+    val nextExpiryMillis: Long? = null,
+)
+
+/** The result of buying a credit pack with [Store.purchasePack]. */
+sealed class PackOutcome {
+    /**
+     * Paid. [granted] is what the purchase added and [balance] the wallet afterwards. [creditsPending] means the backend
+     * could not be reached: the credits are added the next time the app starts online (each purchase counts once).
+     */
+    data class Success(val granted: Int, val balance: Credits?, val creditsPending: Boolean) : PackOutcome()
+    object Cancelled : PackOutcome()
+    /** Waiting for approval or a delayed payment method. The credits arrive later; `Store.creditUpdates` reports them. */
+    object Pending : PackOutcome()
+}
+
 sealed class Outcome {
-    data class Success(val entitlements: Entitlements) : Outcome()
+    data class Success(
+        val entitlements: Entitlements,
+        /** The wallet after the purchase, when the app uses credits. */
+        val credits: Credits? = null,
+        /** Credits this purchase added; 0 while they are pending. Null for a package that gives none. */
+        val grantedCredits: Int? = null,
+        val creditsPending: Boolean = false,
+    ) : Outcome()
     object Cancelled : Outcome()
     /** Waiting for approval or a delayed payment method. The entitlement arrives through `Store.entitlementUpdates`. */
     object Pending : Outcome()
@@ -63,7 +95,10 @@ class StoreException(val code: Code, message: String? = null) : Exception(messag
 
 // region wire format and cache
 
-internal class PackageWire(val id: String, val kind: String, val appleProductId: String?, val googleProductId: String?, val entitlements: List<String>)
+internal class PackageWire(
+    val id: String, val kind: String, val appleProductId: String?, val googleProductId: String?, val entitlements: List<String>,
+    val credits: Int = 0, val consumable: Boolean = false,
+)
 internal class OfferingWire(val key: String, val packages: List<PackageWire>)
 internal class OfferingsWire(val current: OfferingWire?, val all: List<OfferingWire>)
 
@@ -97,9 +132,18 @@ internal object StoreJson {
         (0 until a.length()).map { i ->
             val p = a.getJSONObject(i)
             PackageWire(p.getString("id"), p.getString("kind"), p.str("appleProductId"), p.str("googleProductId"),
-                (p.optJSONArray("entitlements") ?: JSONArray()).let { x -> (0 until x.length()).map { x.getString(it) } })
+                (p.optJSONArray("entitlements") ?: JSONArray()).let { x -> (0 until x.length()).map { x.getString(it) } },
+                p.optInt("credits", 0), p.optBoolean("consumable", false))
         }
     })
+
+    fun parseCredits(o: JSONObject?): Credits? {
+        if (o == null || !o.has("total")) return null
+        return Credits(o.optInt("subscription"), o.optInt("extra"), o.optInt("bonus"), o.getInt("total"), parseTime(o.str("nextExpiry")))
+    }
+
+    fun creditsToJson(c: Credits): JSONObject = JSONObject().put("subscription", c.subscription).put("extra", c.extra).put("bonus", c.bonus)
+        .put("total", c.total).put("nextExpiry", c.nextExpiryMillis?.let { java.time.Instant.ofEpochMilli(it).toString() } ?: JSONObject.NULL)
 
     fun parseOfferings(o: JSONObject): OfferingsWire {
         val all = (o.optJSONArray("offerings") ?: JSONArray()).let { a -> (0 until a.length()).map { parseOffering(a.getJSONObject(it)) } }.toMutableList()

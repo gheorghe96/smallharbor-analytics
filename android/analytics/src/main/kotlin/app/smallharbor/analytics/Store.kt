@@ -10,6 +10,8 @@ import com.android.billingclient.api.BillingClient.ProductType
 import com.android.billingclient.api.BillingClientStateListener
 import com.android.billingclient.api.BillingFlowParams
 import com.android.billingclient.api.BillingResult
+import com.android.billingclient.api.ConsumeParams
+import com.android.billingclient.api.consumePurchase
 import com.android.billingclient.api.PendingPurchasesParams
 import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.Purchase
@@ -40,6 +42,10 @@ class Package internal constructor(
     val entitlements: List<String>,
     internal val googleProductId: String,
     internal val offerToken: String?,
+    /** Credits one purchase adds (a pack, or each paid period of a subscription); 0 when it gives none. */
+    val credits: Int = 0,
+    /** A credit pack: a one-time purchase that can be bought again and again. */
+    val isConsumable: Boolean = false,
 ) {
     /** The recurring (or one-time) price as Google formats it for this user, e.g. "$29.99". */
     val priceText: String?
@@ -161,7 +167,7 @@ object Store {
                     ?: d.subscriptionOfferDetails?.firstOrNull { it.basePlanId == plan })?.offerToken ?: return@mapNotNull null
             } else null
             learned[gid] = p.entitlements
-            Package(p.id, PackageKind.of(p.kind), d, p.entitlements, gid, token)
+            Package(p.id, PackageKind.of(p.kind), d, p.entitlements, gid, token, p.credits, p.consumable)
         })
         val built = all.map(::build)
         c.learn(learned)
@@ -190,6 +196,39 @@ object Store {
         }
         return try { deferred.await() } finally { inFlight = null; inFlightPackage = null }
     }
+
+    /**
+     * Buys a credit pack. The pack is consumed (so it can be bought again) only after the backend confirmed the grant.
+     * If the backend is unreachable right after payment you get `creditsPending = true`: the purchase stays unconsumed
+     * and its credits are added the next time the app starts online. Each purchase is counted once.
+     */
+    suspend fun purchasePack(activity: Activity, pack: Package): PackOutcome = when (val o = purchase(activity, pack)) {
+        is Outcome.Success -> PackOutcome.Success(o.grantedCredits ?: 0, o.credits ?: core.cachedCredits(), o.creditsPending)
+        Outcome.Cancelled -> PackOutcome.Cancelled
+        Outcome.Pending -> PackOutcome.Pending
+    }
+
+    /**
+     * The user's credit wallet from the backend, or null when this app does not use credits. If the backend is
+     * unreachable it returns the last known balance. Credits are optional: subscription-only apps never call this.
+     */
+    suspend fun credits(): Credits? = try {
+        core.fetchCredits()
+    } catch (e: StoreException) {
+        if (e.code == StoreException.Code.NETWORK) core.cachedCredits() else throw e
+    }
+
+    /** The last known credit wallet, instantly and offline (null until [credits] or a purchase has fetched it). */
+    val cachedCredits: Credits? get() = core.cachedCredits()
+
+    /**
+     * Whether the last known balance covers [cost]: for showing or disabling a "Generate" button. Advisory only: the real
+     * check and the charge happen on your backend with a server key, never in the app.
+     */
+    @JvmStatic fun canAfford(cost: Int): Boolean = core.canAfford(cost)
+
+    /** Emits the current wallet immediately (null when there is none) and again on every change. */
+    val creditUpdates: Flow<Credits?> get() = core.creditUpdates
 
     /** Re-validates what the user already owns on Google Play (new phone, reinstall), then refreshes entitlements. */
     suspend fun restore(): Entitlements {
@@ -263,15 +302,18 @@ object Store {
             BillingResponseCode.OK -> {
                 val pending = purchases.any { it.purchaseState == Purchase.PurchaseState.PENDING }
                 val outcome = runCatching {
-                    val ents = validateOwned(track = pkg)
+                    val owned = validateOwnedDetailed(track = pkg)
+                    val ents = owned.entitlements
                     if (purchases.isNotEmpty() && purchases.all { it.purchaseState == Purchase.PurchaseState.PENDING }) Outcome.Pending else if (pkg != null && pkg.entitlements.isNotEmpty() && pkg.entitlements.none { ents.isActive(it) }) {
                         Analytics.track("purchase_failed", mapOf("productId" to pkg.googleProductId, "reason" to "not_active"))
                         throw StoreException(StoreException.Code.NOT_ACTIVE)
-                    } else Outcome.Success(ents)
+                    } else Outcome.Success(ents, core.cachedCredits(), owned.granted)
                 }.getOrElse { e ->
                     // Paid and confirmed by Google, but the backend is unreachable: unlock now; validateOwned retries on the next launch.
+                    // Credits only ever come from the server, so a pack stays unconsumed and reports them as pending.
                     if (e is StoreException && e.code == StoreException.Code.NETWORK && pkg != null && !pending) {
-                        Outcome.Success(core.grantLocally(pkg.googleProductId, null))
+                        if (pkg.isConsumable) Outcome.Success(core.current(), core.cachedCredits(), 0, creditsPending = true)
+                        else Outcome.Success(core.grantLocally(pkg.googleProductId, null))
                     } else { waiting?.completeExceptionally(e); return }
                 }
                 if (outcome is Outcome.Success && pkg != null) Analytics.track("purchase_completed", mapOf("productId" to pkg.googleProductId, "package" to pkg.kind.wire))
@@ -290,7 +332,12 @@ object Store {
     }
 
     /** Validates every purchase the user owns with the backend and acknowledges it; returns the resulting entitlements. */
-    private suspend fun validateOwned(track: Package?, force: Boolean = false): Entitlements = validating.withLock {
+    private suspend fun validateOwned(track: Package?, force: Boolean = false): Entitlements = validateOwnedDetailed(track, force).entitlements
+
+    private class Owned(val entitlements: Entitlements, val granted: Int?)
+
+    private suspend fun validateOwnedDetailed(track: Package?, force: Boolean = false): Owned = validating.withLock {
+        var granted: Int? = null
         val c = client()
         val ctx = Analytics.storeContext() ?: throw StoreException(StoreException.Code.NOT_CONFIGURED)
         var last: Entitlements? = null
@@ -301,13 +348,21 @@ object Store {
                 if (p.purchaseState != Purchase.PurchaseState.PURCHASED) continue
                 val key = "${ctx.userId}:${p.purchaseToken}"
                 if (!force && synchronized(seen) { key in seen }) continue
-                last = core.validateGoogle(p.purchaseToken, p.products.first(), oneTime = type == ProductType.INAPP)
-                if (!p.isAcknowledged) c.acknowledgePurchase(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(p.purchaseToken).build())
+                val v = core.validateGoogleDetailed(p.purchaseToken, p.products.first(), oneTime = type == ProductType.INAPP)
+                last = v.entitlements
+                val tracked = track != null && p.products.firstOrNull() == track.googleProductId.substringBefore(':')
+                if (tracked) granted = (granted ?: 0) + (v.granted ?: 0)
+                if (type == ProductType.INAPP && (v.consumable || (tracked && track!!.isConsumable))) {
+                    // A credit pack: consumed only now, after the server confirmed the grant, so it can be bought again.
+                    // If this fails the purchase stays owned and is validated again (the server counts it once) and retried.
+                    val r = c.consumePurchase(ConsumeParams.newBuilder().setPurchaseToken(p.purchaseToken).build())
+                    if (r.billingResult.responseCode != BillingResponseCode.OK) continue
+                } else if (!p.isAcknowledged) c.acknowledgePurchase(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(p.purchaseToken).build())
                 synchronized(seen) { seen.add(key) }
-                if (track != null && p.products.firstOrNull() == track.googleProductId.substringBefore(':')) report(p, track, type)
+                if (tracked) report(p, track!!, type)
             }
         }
-        last ?: core.refresh()
+        Owned(last ?: core.refresh(), granted)
     }
 
     /** Revenue for a purchase made through [Store.purchase]; de-duplicated with the Play notifications by order id. */
@@ -321,7 +376,7 @@ object Store {
         val free = type == ProductType.SUBS && first != null && first.priceAmountMicros == 0L
         val info = PurchaseInfo(
             productId = pkg.googleProductId, amount = if (free) 0.0 else amountMicros / 1_000_000.0, currency = currency,
-            transactionId = p.orderId, period = if (type == ProductType.INAPP) "lifetime" else null,
+            transactionId = p.orderId, period = if (type == ProductType.INAPP) (if (pkg.isConsumable) "consumable" else "lifetime") else null,
             originalTransactionId = p.purchaseToken.take(128),
         )
         if (free) Analytics.trialStarted(info) else Analytics.purchase(info)

@@ -153,5 +153,75 @@ class StoreCoreTest {
         assertEquals(PackageKind.CUSTOM, PackageKind.of("weird"))
     }
 
+    // region credits (wallet)
+
+    private fun wallet(total: Int = 100) = """{"subscription":80,"extra":${total - 80},"bonus":0,"total":$total,"nextExpiry":"2027-01-05T10:00:00.123456Z"}"""
+
+    @Test fun creditsOffMeansNullAndNothingAffordable() = runBlocking {
+        api.responses["credits"] = StoreResponse(200, """{"enabled":false}""")
+        val c = core()
+        assertNull(c.fetchCredits())
+        assertNull(c.cachedCredits())
+        assertFalse(c.canAfford(1))
+    }
+
+    @Test fun creditsFetchCacheAndCanAfford() = runBlocking {
+        api.responses["credits"] = StoreResponse(200, """{"enabled":true,"credits":${wallet()}}""")
+        val c = core()
+        val r = c.fetchCredits()!!
+        assertEquals(100, r.total); assertEquals(80, r.subscription); assertNotNull(r.nextExpiryMillis)
+        assertTrue(c.canAfford(100)); assertFalse(c.canAfford(101)); assertFalse(c.canAfford(-1))
+        assertEquals(100, c.creditUpdates.value?.total)
+        api.responses.clear()
+        assertEquals(100, core().cachedCredits()?.total)     // next launch, offline
+        assertTrue(core().canAfford(50))
+    }
+
+    @Test fun walletBelongsToOneUser() = runBlocking {
+        api.responses["credits"] = StoreResponse(200, """{"enabled":true,"credits":${wallet()}}""")
+        val c = core(); c.fetchCredits()
+        ctx = ctx!!.copy(userId = "99999999-1111-4222-8333-444455556666")
+        assertNull(c.cachedCredits())
+        assertFalse(c.canAfford(1))
+    }
+
+    @Test fun validateReportsGrantedCreditsAndUpdatesWallet() = runBlocking {
+        api.responses["validate"] = StoreResponse(200, """{"entitlements":{},"cacheUntil":"${iso(now + 3600_000)}","credits":${wallet(150)},"grantedCredits":50,"consumable":true}""")
+        val c = core()
+        val v = c.validateGoogleDetailed("tok", "pix_pack50", oneTime = true)
+        assertEquals(50, v.granted); assertTrue(v.consumable)
+        assertEquals(150, c.cachedCredits()?.total)
+        assertEquals(150, c.creditUpdates.value?.total)
+        assertEquals("inapp", api.calls.last().second.getString("productType"))
+    }
+
+    @Test fun validateWithoutWalletLeavesItAlone() = runBlocking {
+        api.responses["validate"] = body(now + DAY, now + 3600_000)
+        val c = core()
+        val v = c.validateGoogleDetailed("tok", "pro:monthly", oneTime = false)
+        assertNull(v.granted); assertFalse(v.consumable)
+        assertNull(c.cachedCredits())
+    }
+
+    @Test fun clearForgetsTheWallet() = runBlocking {
+        api.responses["credits"] = StoreResponse(200, """{"enabled":true,"credits":${wallet()}}""")
+        val c = core(); c.fetchCredits()
+        c.clear()
+        assertNull(c.cachedCredits()); assertNull(c.creditUpdates.value)
+        assertNull(core().cachedCredits())
+    }
+
+    @Test fun offeringsWireCarriesCreditsAndConsumable() {
+        val w = StoreJson.parseOfferings(JSONObject("""
+            {"current":{"key":"default","packages":[
+              {"id":"p1","kind":"weekly","appleProductId":null,"googleProductId":"pix:week","entitlements":["pro"],"credits":100},
+              {"id":"p2","kind":"custom","appleProductId":null,"googleProductId":"pix_pack50","entitlements":[],"credits":50,"consumable":true}]},"offerings":[]}"""))
+        val p = w.current!!.packages
+        assertEquals(100, p[0].credits); assertFalse(p[0].consumable)
+        assertEquals(50, p[1].credits); assertTrue(p[1].consumable)
+    }
+
+    // endregion
+
     private companion object { const val DAY = 86_400_000L }
 }

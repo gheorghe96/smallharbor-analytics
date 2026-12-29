@@ -1,6 +1,6 @@
 # Smallharbor Wallet: design (draft v1)
 
-status: backend applied to production (0017, 0018); dashboard built; JS and Swift SDK built (0.5.0); Kotlin not yet
+status: backend applied to production (0017, 0018); dashboard built; JS, Swift and Kotlin SDKs built (0.5.0; native tag not cut yet; no device test yet)
 Motivating app: Pixby (generates images and videos; each request costs credits).
 
 Goal: a developer defines credit products in the dashboard; users get credits from subscriptions

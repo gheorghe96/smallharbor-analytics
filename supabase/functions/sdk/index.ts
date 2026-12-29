@@ -1,17 +1,46 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { verifyJws } from "../apple-notifications/verify.ts";
 import { getProduct, getSubscription } from "../play-notifications/google.ts";
-import { type Deps, handle, type Offering } from "./handler.ts";
+import { type Balance, type Credits, type Deps, handle, type Offering } from "./handler.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
-const appCache = new Map<string, { row: { id: string; bundle_id: string | null; package_name: string | null }; at: number }>();
+type AppRow = { id: string; bundle_id: string | null; package_name: string | null; credits_enabled: boolean };
+const appCache = new Map<string, { row: AppRow; at: number }>();
+
+const rpc = async (fn: string, args: Record<string, unknown>) => {
+  const { data, error } = await db.rpc(fn, args);
+  if (error) throw error;
+  return data;
+};
+
+const credits: Credits = {
+  async productKind(appId, productId) {
+    const { data } = await db.from("analytics_products").select("kind").eq("app_id", appId).eq("product_id", productId).limit(1).maybeSingle();
+    return data?.kind ?? null;
+  },
+  owner: (app, user, account) => rpc("analytics_credits_owner", { p_app: app, p_user: user, p_account: account }),
+  balance: (app, owner) => rpc("analytics_credits_balance", { p_app: app, p_owner: owner }) as Promise<Balance>,
+  spend: (app, owner, cost, requestId, reason) => rpc("analytics_credits_spend", { p_app: app, p_owner: owner, p_cost: cost, p_request: requestId, p_reason: reason }),
+  refund: (app, owner, requestId) => rpc("analytics_credits_refund", { p_app: app, p_owner: owner, p_request: requestId }),
+  bonus: (app, owner, amount, note, key) => rpc("analytics_credits_grant_bonus", { p_app: app, p_owner: owner, p_amount: amount, p_note: note, p_key: key }),
+  grantPurchase: (a) => rpc("analytics_credits_grant_purchase", {
+    p_app: a.app, p_user: a.user, p_account: a.account, p_env: a.env, p_product: a.product, p_source_ref: a.ref, p_sub_txn: a.subTxn,
+  }),
+};
 
 const deps: Deps = {
+  credits,
+  async serverApp(key) {
+    const id = await rpc("analytics_verify_server_key", { p_key: key });
+    if (!id) return null;
+    const { data } = await db.from("analytics_apps").select("id,bundle_id,package_name,credits_enabled").eq("id", id).maybeSingle();
+    return data ?? null;
+  },
   async app(key) {
     const hit = appCache.get(key);
     if (hit && Date.now() - hit.at < 60_000) return hit.row;
-    const { data } = await db.from("analytics_apps").select("id,bundle_id,package_name").eq("app_key", key).maybeSingle();
+    const { data } = await db.from("analytics_apps").select("id,bundle_id,package_name,credits_enabled").eq("app_key", key).maybeSingle();
     if (!data) return null;
     appCache.set(key, { row: data, at: Date.now() });
     return data;

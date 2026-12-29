@@ -37,6 +37,7 @@ export function mapNotification(n: Notification, tx: Tx): Op {
       return { op: "purchase", kind: free ? "trial_started" : "purchase", txn: id };
     }
     case "DID_RENEW": return { op: "purchase", kind: "renewal", txn: id };
+    case "ONE_TIME_CHARGE": return { op: "purchase", kind: "purchase", txn: id };   // a consumable (credit pack) was bought
     case "REFUND": case "REVOKE": return { op: "purchase", kind: "refund", txn: id };
     case "REFUND_REVERSED": return { op: "state", action: "reactivate" };
     case "DID_CHANGE_RENEWAL_STATUS":

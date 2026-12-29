@@ -36,7 +36,7 @@ Offering/entitlement catalog in the dashboard, `Store` module for native iOS and
 Dashboard → New app → copy the generated snippet (contains the app key and endpoint) into the app.
 
 ## Native iOS (Swift)
-Add the package (Xcode → Add Package Dependencies → this repo's URL, or `.package(url:..., from: "0.2.0")`), then:
+Add the package (Xcode → Add Package Dependencies → `https://github.com/gheorghe96/smallharbor-analytics`, or `.package(url: "https://github.com/gheorghe96/smallharbor-analytics", from: "0.4.0")`), then:
 ```swift
 import SmallharborAnalytics
 Analytics.configure(appKey: "shk_...", endpoint: "https://<ref>.supabase.co/functions/v1/ingest")
@@ -47,9 +47,9 @@ Analytics.setUserProperties(["country": "MD"])
 `debug` defaults to the `DEBUG` flag. Sessions, foreground/background and the final flush on backgrounding are automatic. Tests: `swift test` in the repo root.
 
 ## Native Android (Kotlin)
-Publish to your local Maven once (`cd android && ./gradlew :analytics:publishToMavenLocal`), add `mavenLocal()` to the app's repositories, then:
+Add JitPack to the app's repositories (`maven { url = uri("https://jitpack.io") }` in `settings.gradle.kts`), then:
 ```kotlin
-implementation("app.smallharbor:analytics:0.2.0")
+implementation("com.github.gheorghe96:smallharbor-analytics:0.4.0")
 // Application.onCreate()
 Analytics.configure(this, appKey = "shk_...", endpoint = "https://<ref>.supabase.co/functions/v1/ingest", autoTrackScreens = true)
 Analytics.screen("paywall")

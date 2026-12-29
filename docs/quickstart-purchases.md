@@ -76,13 +76,16 @@ Test: run on a device (or simulator) and sign in under Settings → Developer �
 
 ## 4. Android (Kotlin, minSdk 26)
 
-```bash
-cd android && ./gradlew :analytics:publishToMavenLocal      # once, from the SDK repo
-```
-In the app: add `mavenLocal()` to `repositories`, then
+In the app: add JitPack to `dependencyResolutionManagement > repositories` in `settings.gradle.kts`:
 
 ```kotlin
-implementation("app.smallharbor:analytics:0.3.1")
+maven { url = uri("https://jitpack.io") }
+```
+
+then
+
+```kotlin
+implementation("com.github.gheorghe96:smallharbor-analytics:0.4.0")
 
 // Application.onCreate()
 Analytics.configure(this, appKey = "shk_…", endpoint = "https://<project>.supabase.co/functions/v1/ingest")

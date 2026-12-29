@@ -27,14 +27,14 @@ npm install @smallharbor/analytics
 # Bare React Native: then run  cd ios && pod install`,
   ios: `// Xcode: File > Add Package Dependencies... > add the repository URL, product "SmallharborAnalytics".
 // Or in Package.swift:
-.package(url: "git@github.com:gheorghe96/smallharbor-analytics.git", from: "0.3.1")
+.package(url: "https://github.com/gheorghe96/smallharbor-analytics", from: "0.4.0")
 
 // Requires iOS 14+ (purchases: iOS 15+). No third-party dependencies.`,
-  android: `// 1. From the SDK repo's android/ folder (once):  ./gradlew :analytics:publishToMavenLocal
-// 2. settings.gradle.kts: add mavenLocal() under dependencyResolutionManagement > repositories
-// 3. app/build.gradle.kts:
+  android: `// 1. settings.gradle.kts: add JitPack under dependencyResolutionManagement > repositories
+maven { url = uri("https://jitpack.io") }
+// 2. app/build.gradle.kts:
 dependencies {
-    implementation("app.smallharbor:analytics:0.3.1")
+    implementation("com.github.gheorghe96:smallharbor-analytics:0.4.0")
 }
 // minSdk 26. Purchases bring in Google Play Billing 8 automatically.`,
 };

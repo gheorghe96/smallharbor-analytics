@@ -85,7 +85,7 @@ maven { url = uri("https://jitpack.io") }
 then
 
 ```kotlin
-implementation("com.github.gheorghe96:smallharbor-analytics:0.4.0")
+implementation("com.github.gheorghe96:smallharbor-analytics:0.5.0")
 
 // Application.onCreate()
 Analytics.configure(this, appKey = "shk_…", endpoint = "https://<project>.supabase.co/functions/v1/ingest")

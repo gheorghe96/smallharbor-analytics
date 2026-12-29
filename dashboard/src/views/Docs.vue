@@ -27,14 +27,14 @@ npm install @smallharbor/analytics
 # Bare React Native: then run  cd ios && pod install`,
   ios: `// Xcode: File > Add Package Dependencies... > add the repository URL, product "SmallharborAnalytics".
 // Or in Package.swift:
-.package(url: "https://github.com/gheorghe96/smallharbor-analytics", from: "0.4.0")
+.package(url: "https://github.com/gheorghe96/smallharbor-analytics", from: "0.5.0")
 
 // Requires iOS 14+ (purchases: iOS 15+). No third-party dependencies.`,
   android: `// 1. settings.gradle.kts: add JitPack under dependencyResolutionManagement > repositories
 maven { url = uri("https://jitpack.io") }
 // 2. app/build.gradle.kts:
 dependencies {
-    implementation("com.github.gheorghe96:smallharbor-analytics:0.4.0")
+    implementation("com.github.gheorghe96:smallharbor-analytics:0.5.0")
 }
 // minSdk 26. Purchases bring in Google Play Billing 8 automatically.`,
 };
@@ -318,7 +318,7 @@ const issues = [
           <div v-for="f in features" :key="f.t" class="card"><b>{{ f.t }}</b><span>{{ f.d }}</span></div>
         </div>
         <p>How it works: your app sends events to the <code>ingest</code> endpoint with a public <b>app key</b> (it can only write). The key identifies your project; users are anonymous UUIDs generated on the device. Money and entitlements are never trusted from the app: purchases are verified with Apple's signed transactions and the Google Play API, and kept current by store server notifications.</p>
-        <p class="note">Availability: the JS / Expo package <code>@smallharbor/analytics</code> (0.4.0, includes <code>Store</code>) is public on npm. The iOS and Android SDKs are installed from the source repository for now; public packages for both are planned.</p>
+        <p class="note">Availability: the JS / Expo package <code>@smallharbor/analytics</code> (includes <code>Store</code>) is public on npm. The iOS and Android SDKs are installed from the source repository for now; public packages for both are planned.</p>
       </section>
 
       <section id="backend">

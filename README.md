@@ -36,7 +36,7 @@ Offering/entitlement catalog in the dashboard, `Store` module for native iOS and
 Dashboard → New app → copy the generated snippet (contains the app key and endpoint) into the app.
 
 ## Native iOS (Swift)
-Add the package (Xcode → Add Package Dependencies → `https://github.com/gheorghe96/smallharbor-analytics`, or `.package(url: "https://github.com/gheorghe96/smallharbor-analytics", from: "0.4.0")`), then:
+Add the package (Xcode → Add Package Dependencies → `https://github.com/gheorghe96/smallharbor-analytics`, or `.package(url: "https://github.com/gheorghe96/smallharbor-analytics", from: "0.5.0")`), then:
 ```swift
 import SmallharborAnalytics
 Analytics.configure(appKey: "shk_...", endpoint: "https://<ref>.supabase.co/functions/v1/ingest")
@@ -49,7 +49,7 @@ Analytics.setUserProperties(["country": "MD"])
 ## Native Android (Kotlin)
 Add JitPack to the app's repositories (`maven { url = uri("https://jitpack.io") }` in `settings.gradle.kts`), then:
 ```kotlin
-implementation("com.github.gheorghe96:smallharbor-analytics:0.4.0")
+implementation("com.github.gheorghe96:smallharbor-analytics:0.5.0")
 // Application.onCreate()
 Analytics.configure(this, appKey = "shk_...", endpoint = "https://<ref>.supabase.co/functions/v1/ingest", autoTrackScreens = true)
 Analytics.screen("paywall")

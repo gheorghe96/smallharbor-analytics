@@ -16,6 +16,7 @@ import LiveTab from "../tabs/LiveTab.vue";
 import ProductsTab from "../tabs/ProductsTab.vue";
 import ChecklistTab from "../tabs/ChecklistTab.vue";
 import CustomersTab from "../tabs/CustomersTab.vue";
+import CreditsTab from "../tabs/CreditsTab.vue";
 import { env } from "../env";
 
 const props = defineProps<{ id: string }>();
@@ -40,6 +41,7 @@ const groups: { title: string; items: Item[] }[] = [
     { key: "revenue", label: "Revenue", icon: "M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6", comp: RevenueTab, range: true },
     { key: "subscriptions", label: "Subscriptions", icon: "M21 12a9 9 0 1 1-3-6.7M21 3v6h-6", comp: SubscriptionsTab, range: true },
     { key: "customers", label: "Customers", icon: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8", comp: CustomersTab },
+    { key: "credits", label: "Credits", icon: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM9 9.5c0-1 1.3-1.8 3-1.8s3 .8 3 1.8-1.3 1.7-3 2.3-3 1.3-3 2.4 1.3 1.8 3 1.8 3-.8 3-1.8M12 6v1.7M12 16.3V18", comp: CreditsTab, range: true },
     { key: "products", label: "Products & offerings", icon: "M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4", comp: ProductsTab },
     { key: "notifications", label: "Store notifications", icon: "M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0", comp: NotificationsTab, range: true },
   ] },

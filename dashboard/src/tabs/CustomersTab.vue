@@ -17,7 +17,10 @@ async function search() {
   rows.value = await rpc("analytics_customers", { p_app: props.id, p_q: q.value || null, p_limit: 100 });
   loading.value = false;
 }
-onMounted(search);
+onMounted(async () => {
+  creditsOn.value = !!(await supabase.from("analytics_apps").select("credits_enabled").eq("id", props.id).single()).data?.credits_enabled;
+  await search();
+});
 
 const statusTag: Record<string, string> = { active: "success", trial: "warning", expired: "info", refunded: "danger" };
 const fail = (e: any) => { ElMessage.error(e?.message ?? "Something went wrong"); return false; };
@@ -34,10 +37,13 @@ const accounts = ref<any[]>([]);
 const grants = ref<any[]>([]);
 const user = ref<any>(null);
 const catalog = ref<any[]>([]);
+const creditsOn = ref(false);
+const wallet = ref<any>(null);
 
 async function show(id: string) {
   userId.value = id; open.value = true; busy.value = true;
-  const [e, s, p, a, g, u, c] = await Promise.all([
+  wallet.value = null;
+  const [e, s, p, a, g, u, c, w] = await Promise.all([
     supabase.rpc("analytics_customer_entitlements", { p_app: props.id, p_user: id }),
     supabase.from("analytics_subscriptions").select("*").eq("app_id", props.id).eq("user_id", id).order("started_at", { ascending: false }),
     supabase.from("analytics_purchases").select("*").eq("app_id", props.id).eq("user_id", id).order("created_at", { ascending: false }).limit(30),
@@ -45,7 +51,9 @@ async function show(id: string) {
     supabase.from("analytics_grants").select("*, analytics_entitlements(key)").eq("app_id", props.id).eq("user_id", id).order("created_at", { ascending: false }),
     supabase.from("analytics_users").select("*").eq("app_id", props.id).eq("user_id", id).maybeSingle(),
     supabase.from("analytics_entitlements").select("id,key,name").eq("app_id", props.id).order("created_at"),
+    creditsOn.value ? supabase.rpc("analytics_customer_wallet", { p_app: props.id, p_user: id }) : Promise.resolve({ data: null }),
   ]);
+  wallet.value = (w as any).data ?? null;
   ents.value = (e.data as any) ?? {};
   subs.value = s.data ?? []; buys.value = p.data ?? []; accounts.value = a.data ?? [];
   grants.value = g.data ?? []; user.value = u.data; catalog.value = c.data ?? [];
@@ -79,6 +87,20 @@ async function removeGrant(g: any) {
   await reload();
 }
 const live = (g: any) => !g.expires_at || new Date(g.expires_at).getTime() > Date.now();
+// ---- wallet -------------------------------------------------------------------------------------
+const adj = ref<{ amount: number | null; note: string }>({ amount: null, note: "" });
+const grantKind: Record<string, string> = { subscription: "subscription", pack: "extra", bonus: "bonus" };
+const ledgerTag: Record<string, string> = { grant: "success", spend: "", refund: "warning", expire: "info", clawback: "danger", adjust: "info" };
+async function adjust(sign: 1 | -1) {
+  const n = Math.floor(Number(adj.value.amount));
+  if (!n || n < 1) return;
+  const { data, error } = await supabase.rpc("analytics_credits_adjust", { p_app: props.id, p_user: userId.value, p_amount: sign * n, p_note: adj.value.note.trim() || null });
+  if (error) return fail(error);
+  if ((data as any)?.ok === false) { ElMessage.error((data as any).error === "insufficient_credits" ? "They do not have that many credits" : String((data as any).error)); return; }
+  adj.value = { amount: null, note: "" };
+  ElMessage.success(sign > 0 ? "Credits added" : "Credits removed");
+  await show(userId.value);
+}
 async function copy(t: string) { await navigator.clipboard.writeText(t); ElMessage.success("Copied"); }
 </script>
 
@@ -130,6 +152,30 @@ async function copy(t: string) { await navigator.clipboard.writeText(t); ElMessa
         <el-table-column label="Renews" width="80"><template #default="{ row }">{{ row.willRenew ? "yes" : "no" }}</template></el-table-column>
       </el-table>
       <el-empty v-else description="No active entitlements" :image-size="60" />
+
+      <template v-if="creditsOn && wallet">
+        <h4>Credits wallet</h4>
+        <div class="wal">
+          <div><span>Subscription</span><b>{{ wallet.balance.subscription }}</b></div>
+          <div><span>Extra</span><b>{{ wallet.balance.extra }}</b></div>
+          <div><span>Bonus</span><b>{{ wallet.balance.bonus }}</b></div>
+          <div class="tot"><span>Total</span><b>{{ wallet.balance.total }}</b></div>
+        </div>
+        <p class="muted small">Wallet <code>{{ wallet.owner }}</code>{{ wallet.balance.nextExpiry ? ` · subscription credits last until ${when(wallet.balance.nextExpiry)}` : "" }}. Spent in this order: subscription, extra, bonus.</p>
+        <div class="grant">
+          <el-input-number v-model="adj.amount" :min="1" :max="1000000" :controls="false" placeholder="Credits" style="width: 120px" />
+          <el-input v-model="adj.note" placeholder="Note (optional)" maxlength="160" style="width: 220px" />
+          <el-button type="primary" :disabled="!adj.amount" @click="adjust(1)">Add credits</el-button>
+          <el-button :disabled="!adj.amount" @click="adjust(-1)">Remove credits</el-button>
+        </div>
+        <el-table v-if="wallet.ledger.length" :data="wallet.ledger" size="small" style="margin-top: 12px" max-height="300">
+          <el-table-column label="Time" width="170"><template #default="{ row }">{{ fmtTime(row.created_at) }}</template></el-table-column>
+          <el-table-column label="Change" width="90"><template #default="{ row }"><b :style="{ color: row.delta > 0 ? '#16b394' : '#ef5b7b' }">{{ row.delta > 0 ? "+" : "" }}{{ row.delta }}</b></template></el-table-column>
+          <el-table-column label="Kind" width="100"><template #default="{ row }"><el-tag :type="(ledgerTag[row.kind] as any)" size="small">{{ row.kind }}</el-tag></template></el-table-column>
+          <el-table-column label="Detail" min-width="160" show-overflow-tooltip><template #default="{ row }">{{ row.note }}<span v-if="row.request_id" class="muted"> · {{ row.request_id }}</span></template></el-table-column>
+        </el-table>
+        <p v-else class="muted small">No credit activity yet.</p>
+      </template>
 
       <h4>Manual grants</h4>
       <el-table v-if="grants.length" :data="grants" size="small">
@@ -183,4 +229,9 @@ async function copy(t: string) { await navigator.clipboard.writeText(t); ElMessa
 h4 { margin: 22px 0 8px; }
 .grant { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.wal { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.wal div { padding: 10px 12px; border-radius: 10px; background: var(--sh-hover); display: flex; flex-direction: column; gap: 2px; }
+.wal span { font-size: 11.5px; color: var(--sh-muted); }
+.wal b { font-size: 20px; }
+.wal .tot { background: var(--sh-accent-soft); }
 </style>

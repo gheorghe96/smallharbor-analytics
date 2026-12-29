@@ -243,6 +243,7 @@ const sections = [
   { id: "identity", label: "4. Users, consent" },
   { id: "revenue", label: "5. Revenue events" },
   { id: "purchases", label: "6. Purchases (Store)" },
+  { id: "credits", label: "Credits (wallet)" },
   { id: "notifications", label: "7. Store notifications" },
   { id: "environments", label: "8. Debug vs Release" },
   { id: "dashboard", label: "9. Dashboard tour" },
@@ -396,6 +397,29 @@ const issues = [
           <tr><td><b>Sandbox / TestFlight</b></td><td>Test purchases unlock in release builds too; they are tagged Debug in analytics so they never pollute real revenue.</td></tr>
           <tr><td><b>Not supported yet</b></td><td>Consumables, Android promotional offers, billing grace period, per-user manual grants.</td></tr>
         </table>
+      </section>
+
+      <section id="credits">
+        <h2>Credits (wallet), optional</h2>
+        <p>For apps where each request costs credits (image or video generation, for example). Every user has a wallet. <b>Subscription credits</b> are added on every paid period and last while the subscription is active; <b>extra credits</b> come from one-time packs and never expire; <b>bonus credits</b> are gifts you add in the dashboard. Credits are spent in that order. Apps can use subscriptions only, subscriptions plus credits, or credits only.</p>
+        <ol>
+          <li>Dashboard → <b>Credits</b>: turn the wallet on and create a <b>server key</b> (secret, shown once).</li>
+          <li><b>Products &amp; offerings</b>: set <i>credits per paid period</i> on subscriptions, and add credit packs (type <i>Credit pack</i>, created as a consumable in App Store Connect or a managed product in Google Play).</li>
+          <li>Your backend checks and spends before doing the work. Spending must happen on your server: the app key is public, so an app alone cannot be trusted to charge itself.</li>
+        </ol>
+        <pre class="code">curl -s https://YOUR_PROJECT_REF.supabase.co/functions/v1/sdk/credits-spend \
+  -H "Authorization: Bearer shs_..." \
+  -d '{ "accountId": "user-42", "cost": 15, "requestId": "gen_9f2c", "reason": "video" }'
+# 200 { "ok": true, "spent": 15, "balance": { "subscription": 65, "extra": 0, "bonus": 0, "total": 65 } }
+# 402 { "error": "insufficient_credits", "shortBy": 7 }</pre>
+        <table class="tbl">
+          <tr><td><code>credits-check</code></td><td><code>{ accountId | userId, cost }</code> returns <code>{ ok, balance, shortBy }</code> without charging.</td></tr>
+          <tr><td><code>credits-spend</code></td><td><code>{ accountId | userId, cost, requestId, reason? }</code>. The same <code>requestId</code> is charged once, so retries are safe. 402 when the balance is too low.</td></tr>
+          <tr><td><code>credits-refund</code></td><td><code>{ accountId | userId, requestId }</code> gives a spend back to the credits it came from (once). Use it when the work failed.</td></tr>
+          <tr><td><code>credits-balance</code></td><td><code>{ accountId | userId }</code> returns the balance by kind.</td></tr>
+          <tr><td><code>credits-grant</code></td><td><code>{ accountId | userId, amount, note?, key? }</code> adds bonus credits; a repeated <code>key</code> is applied once.</td></tr>
+        </table>
+        <p class="hint"><code>accountId</code> is the id you pass to <code>logIn</code>; use <code>userId</code> (the app user id) for users without accounts. A wallet belongs to one user; after <code>logIn</code> an anonymous wallet joins the account's. Refunded purchases take back the credits they gave that were not spent yet. The balance also shows in the app: <code>POST /functions/v1/sdk/credits</code> with the app key and <code>appUserId</code> (read only). SDK helpers (<code>Store.credits()</code>, <code>Store.canAfford(cost)</code>, buying packs) are the next release.</p>
       </section>
 
       <section id="notifications">

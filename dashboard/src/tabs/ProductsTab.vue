@@ -4,6 +4,8 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import { supabase } from "../supabase";
 
 const props = defineProps<{ id: string; days: number }>();
+const emit = defineEmits<{ (e: "goto", tab: string): void }>();
+const creditsOn = ref(false);
 
 const loading = ref(true);
 const bundle = ref("");
@@ -22,11 +24,12 @@ const fail = (e: any) => { ElMessage.error(e?.message ?? "Something went wrong")
 
 async function load() {
   const [a, e, p, o] = await Promise.all([
-    supabase.from("analytics_apps").select("id,bundle_id,package_name").eq("id", props.id).single(),
+    supabase.from("analytics_apps").select("id,bundle_id,package_name,credits_enabled").eq("id", props.id).single(),
     supabase.from("analytics_entitlements").select("*").eq("app_id", props.id).order("created_at"),
     supabase.from("analytics_products").select("*, analytics_product_entitlements(entitlement_id)").eq("app_id", props.id).order("created_at"),
     supabase.from("analytics_offerings").select("*, analytics_packages(*)").eq("app_id", props.id).order("created_at"),
   ]);
+  creditsOn.value = !!a.data?.credits_enabled;
   bundle.value = a.data?.bundle_id ?? ""; pkgName.value = a.data?.package_name ?? "";
   savedIds.value = { bundle: bundle.value, pkg: pkgName.value };
   ents.value = e.data ?? [];
@@ -39,8 +42,8 @@ onMounted(load);
 // ---- readiness ---------------------------------------------------------------------------------
 const steps = computed(() => [
   { ok: !!bundle.value, text: "Bundle id set (required to validate App Store purchases)" },
-  { ok: ents.value.length > 0, text: "At least one entitlement, e.g. “pro”" },
-  { ok: prods.value.some((p) => p.entitlement_ids.length > 0), text: "A product that unlocks an entitlement" },
+  { ok: ents.value.length > 0 || creditsOn.value, text: creditsOn.value ? "An entitlement, e.g. “pro” (optional when you only sell credits)" : "At least one entitlement, e.g. “pro”" },
+  { ok: prods.value.some((p) => p.entitlement_ids.length > 0 || (creditsOn.value && p.credits > 0)), text: creditsOn.value ? "A product that unlocks an entitlement or gives credits" : "A product that unlocks an entitlement" },
   { ok: offs.value.some((o) => o.is_current && o.packages.length > 0), text: "A current offering with at least one package" },
 ]);
 const ready = computed(() => steps.value.every((s) => s.ok));
@@ -76,17 +79,18 @@ const usedBy = (id: string) => prods.value.filter((p) => p.entitlement_ids.inclu
 
 // ---- products -----------------------------------------------------------------------------------
 const prodDlg = ref(false);
-const prodForm = ref<any>({ store: "apple", product_id: "", kind: "subscription", entitlement_ids: [] as string[] });
+const prodForm = ref<any>({ store: "apple", product_id: "", kind: "subscription", entitlement_ids: [] as string[], credits: null, cap: null });
 async function addProd() {
   const f = prodForm.value;
   const { data, error } = await supabase.from("analytics_products")
-    .insert({ app_id: props.id, store: f.store, product_id: f.product_id.trim(), kind: f.kind }).select("id").single();
+    .insert({ app_id: props.id, store: f.store, product_id: f.product_id.trim(), kind: f.kind,
+      credits: creditsOn.value && f.credits > 0 ? f.credits : null, credit_cap: creditsOn.value && f.kind === "subscription" && f.cap > 0 ? f.cap : null }).select("id").single();
   if (error) return fail(error);
   if (f.entitlement_ids.length) {
     const r = await supabase.from("analytics_product_entitlements").insert(f.entitlement_ids.map((eid: string) => ({ product_id: data!.id, entitlement_id: eid })));
     if (r.error) return fail(r.error);
   }
-  prodDlg.value = false; prodForm.value = { store: "apple", product_id: "", kind: "subscription", entitlement_ids: [] }; await load();
+  prodDlg.value = false; prodForm.value = { store: "apple", product_id: "", kind: "subscription", entitlement_ids: [], credits: null, cap: null }; await load();
 }
 async function setProdEnts(p: any, next: string[]) {
   const add = next.filter((x) => !p.entitlement_ids.includes(x));
@@ -95,6 +99,14 @@ async function setProdEnts(p: any, next: string[]) {
   if (del.length) { const r = await supabase.from("analytics_product_entitlements").delete().eq("product_id", p.id).in("entitlement_id", del); if (r.error) return fail(r.error); }
   p.entitlement_ids = next;
 }
+async function setCredits(p: any, patch: { credits?: number | null; credit_cap?: number | null }) {
+  const clean: Record<string, number | null> = {};
+  for (const [k, v] of Object.entries(patch)) clean[k] = v && v > 0 ? Math.floor(v) : null;
+  const { error } = await supabase.from("analytics_products").update(clean).eq("id", p.id);
+  if (error) { fail(error); await load(); return; }
+  Object.assign(p, clean);
+}
+const kindName = (k: string) => (k === "consumable" ? "credit pack" : k);
 async function delProd(p: any) {
   try { await ElMessageBox.confirm(`Delete product “${p.product_id}”? Packages that use its id keep working in the store, but it stops unlocking entitlements.`, "Delete product", { type: "warning", confirmButtonText: "Delete" }); } catch { return; }
   const { error } = await supabase.from("analytics_products").delete().eq("id", p.id);
@@ -200,11 +212,24 @@ if Store.isEntitled("pro") { /* unlock */ }`;
     </el-card>
 
     <el-card style="margin-bottom: 16px">
-      <template #header><div class="row"><b>Products</b><span class="muted small">Store product ids. Use the same id on both stores if you can.</span><div class="spacer" /><el-button size="small" type="primary" @click="prodDlg = true">Add product</el-button></div></template>
+      <template #header><div class="row"><b>Products</b><span class="muted small">Store product ids. Use the same id on both stores if you can.</span><span v-if="!creditsOn" class="muted small">· Selling credits? <a style="color: var(--sh-accent); cursor: pointer" @click="emit('goto', 'credits')">Turn on Credits</a></span><div class="spacer" /><el-button size="small" type="primary" @click="prodDlg = true">Add product</el-button></div></template>
       <el-table :data="prods" size="small" empty-text="No products yet. Add the product ids from App Store Connect / Google Play.">
         <el-table-column label="Store" width="130"><template #default="{ row }"><span class="pill">{{ row.store === "apple" ? "App Store" : "Google Play" }}</span></template></el-table-column>
         <el-table-column label="Product id" min-width="200"><template #default="{ row }"><code>{{ row.product_id }}</code></template></el-table-column>
-        <el-table-column prop="kind" label="Type" width="120" />
+        <el-table-column label="Type" width="120"><template #default="{ row }">{{ kindName(row.kind) }}</template></el-table-column>
+        <el-table-column v-if="creditsOn" label="Credits" width="150">
+          <template #default="{ row }">
+            <el-input-number :model-value="row.credits ?? undefined" :min="0" :max="1000000" :controls="false" size="small" style="width: 100%"
+              :placeholder="row.kind === 'subscription' ? 'per period' : row.kind === 'consumable' ? 'per pack' : '–'" @change="(v: number | undefined) => setCredits(row, { credits: v ?? null })" />
+          </template>
+        </el-table-column>
+        <el-table-column v-if="creditsOn" label="Max held" width="120">
+          <template #header><span title="Optional cap on the subscription credits one subscriber can hold at once">Max held</span></template>
+          <template #default="{ row }">
+            <el-input-number v-if="row.kind === 'subscription'" :model-value="row.credit_cap ?? undefined" :min="0" :max="10000000" :controls="false" size="small" style="width: 100%"
+              placeholder="no cap" @change="(v: number | undefined) => setCredits(row, { credit_cap: v ?? null })" />
+          </template>
+        </el-table-column>
         <el-table-column label="Unlocks" min-width="240">
           <template #default="{ row }">
             <el-select :model-value="row.entitlement_ids" multiple size="small" placeholder="Nothing yet" style="width: 100%" @change="(v: string[]) => setProdEnts(row, v)">
@@ -276,8 +301,12 @@ if Store.isEntitled("pro") { /* unlock */ }`;
           <el-input v-model="prodForm.product_id" :placeholder="prodForm.store === 'google' ? 'pro:yearly' : 'pro_yearly'" />
           <div v-if="prodForm.store === 'google'" class="hint">Google Play subscriptions: <code>productId:basePlanId</code>, e.g. <code>pro:yearly</code>. A one-time (lifetime) product is just its product id.</div>
         </el-form-item>
-        <el-form-item label="Type"><el-radio-group v-model="prodForm.kind"><el-radio-button value="subscription">Subscription</el-radio-button><el-radio-button value="lifetime">Lifetime</el-radio-button></el-radio-group></el-form-item>
-        <el-form-item label="Unlocks"><el-select v-model="prodForm.entitlement_ids" multiple style="width: 100%" placeholder="Choose entitlements"><el-option v-for="e in ents" :key="e.id" :value="e.id" :label="e.key" /></el-select></el-form-item>
+        <el-form-item label="Type"><el-radio-group v-model="prodForm.kind"><el-radio-button value="subscription">Subscription</el-radio-button><el-radio-button value="lifetime">Lifetime</el-radio-button><el-radio-button v-if="creditsOn" value="consumable">Credit pack</el-radio-button></el-radio-group>
+          <div v-if="prodForm.kind === 'consumable'" class="hint">A one-time purchase that can be bought again and again. Create it as a consumable in App Store Connect / a managed product in Google Play.</div></el-form-item>
+        <el-form-item v-if="creditsOn && prodForm.kind !== 'lifetime'" :label="prodForm.kind === 'consumable' ? 'Credits per pack' : 'Credits per paid period'"><el-input-number v-model="prodForm.credits" :min="0" :max="1000000" :controls="false" placeholder="0" style="width: 160px" /></el-form-item>
+        <el-form-item v-if="creditsOn && prodForm.kind === 'subscription'" label="Most credits one subscriber can hold (optional)"><el-input-number v-model="prodForm.cap" :min="0" :max="10000000" :controls="false" placeholder="no cap" style="width: 160px" />
+          <div class="hint">Subscription credits that are not used stay while the subscription is active. A cap stops them piling up.</div></el-form-item>
+        <el-form-item v-if="prodForm.kind !== 'consumable'" label="Unlocks"><el-select v-model="prodForm.entitlement_ids" multiple style="width: 100%" placeholder="Choose entitlements"><el-option v-for="e in ents" :key="e.id" :value="e.id" :label="e.key" /></el-select></el-form-item>
       </el-form>
       <template #footer><el-button @click="prodDlg = false">Cancel</el-button><el-button type="primary" :disabled="!prodForm.product_id.trim()" @click="addProd">Add</el-button></template>
     </el-dialog>

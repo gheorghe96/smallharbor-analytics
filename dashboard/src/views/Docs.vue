@@ -275,6 +275,7 @@ const dashTabs = [
   ["Revenue", "Net revenue (approximate USD), refunds, ARPU, and revenue broken down by product, country, platform, period, currency or app version."],
   ["Subscriptions", "Trial, active, expired and refunded subscriptions and MRR."],
   ["Products & offerings", "Define entitlements, store products and the current offering. Changes apply to apps without an update."],
+  ["Customers", "Look up a paying person by user id, your account id or a store transaction id: what they have access to right now and why, their subscriptions and purchases, linked accounts, and manual grants (give access for 7 days to forever without a purchase; never shortens real access, not counted as revenue). The app picks a grant up the next time it refreshes."],
   ["Store notifications", "Apple / Google server notifications received, and what they changed. Shows the URLs to configure."],
   ["Setup", "Your app key, endpoint, bundle id, and integration snippets with the key filled in."],
 ];

@@ -315,7 +315,7 @@ const issues = [
           <div v-for="f in features" :key="f.t" class="card"><b>{{ f.t }}</b><span>{{ f.d }}</span></div>
         </div>
         <p>How it works: your app sends events to the <code>ingest</code> endpoint with a public <b>app key</b> (it can only write). The key identifies your project; users are anonymous UUIDs generated on the device. Money and entitlements are never trusted from the app: purchases are verified with Apple's signed transactions and the Google Play API, and kept current by store server notifications.</p>
-        <p class="note">Availability: iOS and Android SDKs are used from the private repository today. The JS package <code>@smallharbor/analytics</code> includes <code>Store</code> from the next version after 0.3.1.</p>
+        <p class="note">Availability: the JS / Expo package <code>@smallharbor/analytics</code> (0.4.0, includes <code>Store</code>) is public on npm. The iOS and Android SDKs are installed from the source repository for now; public packages for both are planned.</p>
       </section>
 
       <section id="backend">

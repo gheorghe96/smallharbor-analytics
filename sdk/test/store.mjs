@@ -193,6 +193,22 @@ assert.ok((await Store.offerings()).packages.length > 0, "second offerings() rec
 _store.engine.retryBaseMs = 3000;
 console.log("offline start: background retry, onReady, lazy reconnect: ok");
 
+// expiry: once the end date passes, access is gone even from the cache and even with no server answer
+fresh();
+sdk.init({ appKey: KEY, endpoint: "http://x/functions/v1/ingest", storage, fetch: fakeFetch, flushIntervalSec: 3600 });
+const exp = fakeAdapter("ios"); _store.setAdapter(exp);
+await Store.start();
+const expOff = await Store.offerings();
+exp.next = () => exp.emit(purchase("t-exp"));
+await Store.purchase(expOff.packages[0]);
+assert.equal(Store.isEntitled("pro"), true, "entitled right after purchase");
+const realNow = _store.engine.now;                 // the engine holds its own clock reference (Date.now at construction)
+_store.engine.now = () => Date.now() + 2 * 3600e3;  // 2 h later; the subscription ended after 1 h
+assert.equal(Store.isEntitled("pro"), false, "lapsed entitlement is not served from the cache");
+assert.deepEqual(Store.entitlements(), {}, "entitlements() is empty after expiry");
+_store.engine.now = realNow;
+console.log("expiry: lapsed entitlement not served from cache: ok");
+
 // without an IAP library: a clear error, never a crash
 fresh();
 sdk.init({ appKey: KEY, endpoint: "http://x/functions/v1/ingest", storage, fetch: fakeFetch, flushIntervalSec: 3600 });

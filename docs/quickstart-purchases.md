@@ -100,7 +100,7 @@ offering?.packages?.forEach { pkg ->
 ```
 `Store.purchase` returns `Outcome.Success`, `Cancelled` or `Pending`. Restore: `Store.restore()`.
 
-Test: install the app **from the Play internal testing link** (Play Billing only works for builds installed from Play), signed in with a license-tester account. Test purchases are free and renew every few minutes.
+Test: install the app **from the Play internal testing link** (the most reliable; a sideloaded build with the same package name also worked in our tests), signed in with a license-tester account. Test purchases are free and renew every few minutes.
 
 ## 4b. React Native / Expo
 

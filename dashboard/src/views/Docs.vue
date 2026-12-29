@@ -282,12 +282,14 @@ const dashTabs = [
 ];
 
 const issues = [
+  ["init says it could not link the project", "Run supabase login first and check the project ref (20 lowercase letters or digits). The CLI must be signed in to the account that owns the project."],
+  ["Connect says the key was rejected or the URL is unreachable", "Use the project URL (https://REF.supabase.co) and the publishable / anon key from the project's Connect button, not the service-role or secret key. A paused free project must be resumed in Supabase first."],
   ["No events in the dashboard", "Check the Debug / Release switch (top right of the app page): debug builds only show under Debug. Open Live events while using the app. Verify the key and endpoint; set verbose: true / verbose = true to log SDK activity."],
   ["Store.offerings() returns null", "No offering is marked Current. In Products & offerings create an offering, add packages, and click Make current."],
   ["purchase throws not_active", "The store returned an old, expired transaction (common with sandbox accounts that already own the product). The user is not charged again; use Restore, or a fresh sandbox account."],
   ["purchase throws rejected (invalid_signature / wrong_bundle)", "The server only accepts transactions Apple/Google signed for this app. Check the iOS bundle id and Android package name under Products & offerings > Store ids, and test with a real sandbox / license-tester account (Xcode .storekit files work in Debug builds only)."],
   ["Prices missing for a package", "The store product id in the offering does not exist or is not approved in App Store Connect / Play Console. Android subscriptions use productId:basePlanId."],
-  ["Entitlement stays off after a purchase on Android", "Install the app from the Play internal-testing link (Play Billing does not work for sideloaded builds) and grant the Smallharbor service account access to the app in Play Console."],
+  ["Entitlement stays off after a purchase on Android", "Test with a Google account that is a license tester and an app whose package name exists in Play Console. An install from the internal-testing link is the most reliable; a sideloaded build with that same package name also worked in our tests. Then grant the Smallharbor service account access to the app in Play Console."],
   ["No prices or packages when the app starts offline (Android)", "Google Play Billing needs a network, so the offerings cannot load; isEntitled still answers from the cache. The SDK reconnects by itself and Store.offerings() retries on demand. In React Native, reload the offerings from Store.onReady(() => …) so the paywall fills in when the connection returns."],
   ["pro turns off while offline", "A paid purchase made offline unlocks locally for up to 24 hours; after that it must reach the server once. Cached entitlements otherwise last until their expiry, at most 7 days."],
 ];
@@ -320,19 +322,21 @@ const issues = [
 
       <section id="backend">
         <h2>Set up your backend (once)</h2>
-        <p>Smallharbor runs in <b>your own Supabase project</b>. Your data stays in your account and nothing here is billed by us. The free Supabase plan is enough to try it; it pauses a project after a week without traffic, so for a live app use a paid plan or keep it active.</p>
+        <p>Smallharbor runs in <b>your own Supabase project</b>. Your data stays in your account and nothing here is billed by us. The free Supabase plan is enough to try it; it pauses a project after a week without traffic and caps it at 500 MB, so use a paid plan for a live app.</p>
+        <p><b>You need:</b> Node 18 or newer, a Supabase account, and the <a href="https://supabase.com/docs/guides/cli" target="_blank" rel="noopener">Supabase CLI</a> (the installer falls back to <code>npx supabase</code> if it is missing).</p>
         <ol>
-          <li>Create a project at supabase.com and note its <b>project ref</b> (the 20 letters in its URL).</li>
-          <li>Install the Supabase CLI and sign in: <code>supabase login</code>.</li>
-          <li>Run the installer. It applies the database migrations, deploys the five functions and creates your admin user:</li>
+          <li>Create a project at supabase.com. Your <b>project ref</b> is the 20 letters at the start of its URL (<code>abcdefghijklmnopqrst</code>.supabase.co), also under Project Settings → General → Reference ID.</li>
+          <li>Sign in to the CLI: <code>supabase login</code>.</li>
+          <li>Run the installer. It applies the 16 database migrations, deploys the five functions, creates your admin user (it asks for a password; an existing account keeps its password) and sets a token for Google Play notifications:</li>
         </ol>
         <pre class="code">npx @smallharbor/cli init --project-ref YOUR_PROJECT_REF --email you@example.com</pre>
+        <p class="hint">It prints your project URL, the public anon key and, once, the Play notification token. Save the token; it is not shown again.</p>
         <ol start="4">
-          <li>Open the dashboard (<code>npx @smallharbor/cli dashboard</code> runs it on your machine), paste the project URL and anon key the installer printed, and sign in.</li>
-          <li>Add an app, copy its app key, and set the SDK <code>endpoint</code> to <code>https://YOUR_PROJECT_REF.supabase.co/functions/v1/ingest</code>.</li>
+          <li>Open the dashboard: run <code>npx @smallharbor/cli dashboard</code> (it serves on your machine at <code>http://localhost:4173/dashboard/</code>) or use smallharbor.app/dashboard. Paste the project URL and anon key on the Connect screen and sign in with your email and password.</li>
+          <li>Add an app, copy its app key, and set the SDK <code>endpoint</code> to <code>https://YOUR_PROJECT_REF.supabase.co/functions/v1/ingest</code>. The <b>Setup checklist</b> tab walks through the rest, including the Apple and Google notification URLs.</li>
         </ol>
-        <p><b>Updating:</b> <code>npx @smallharbor/cli update --project-ref YOUR_PROJECT_REF</code> applies new migrations and redeploys the functions. <code>status</code> shows what is installed. For Google Play validation run <code>npx @smallharbor/cli play --project-ref … --service-account key.json</code>, then follow the Setup checklist tab.</p>
-        <p class="hint">The hosted dashboard at smallharbor.app only stores your project URL and public key in your browser. If you would rather not trust a website with your session, use the local dashboard command.</p>
+        <p><b>Check it:</b> <code>npx @smallharbor/cli status --project-ref YOUR_PROJECT_REF</code> lists applied migrations and which functions answer. <b>Update:</b> <code>npx @smallharbor/cli update --project-ref YOUR_PROJECT_REF</code> applies new migrations and redeploys the functions; it is safe to repeat. <b>Google Play:</b> <code>npx @smallharbor/cli play --project-ref … --service-account key.json</code> stores your service-account key as a project secret, then invite its email in Play Console.</p>
+        <p class="hint">Dashboard access is limited to the admin user the installer created. In Supabase → Authentication you can also turn off new sign-ups. The hosted dashboard at smallharbor.app only stores your project URL and public key in your browser; if you would rather not trust a website with your session, use the local dashboard command.</p>
       </section>
 
       <section id="install"><h2>1. Install</h2><pre class="code">{{ pick(install) }}</pre></section>

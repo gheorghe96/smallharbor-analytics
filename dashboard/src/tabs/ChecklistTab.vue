@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
 import { ElMessage } from "element-plus";
-import { supabase } from "../supabase";
+import { supabase, SUPABASE_URL } from "../supabase";
 import { rpc, rel } from "../api";
 
 const props = defineProps<{ id: string; days: number }>();
@@ -23,7 +23,7 @@ type State = "ok" | "todo" | "warn" | "na" | "later";
 type Item = { key: string; title: string; state: State; detail: string; help?: string; tab?: string; action?: string };
 type Group = { title: string; blurb: string; items: Item[] };
 
-const base = import.meta.env.VITE_SUPABASE_URL;
+const base = SUPABASE_URL;
 const appleUrl = computed(() => `${base}/functions/v1/apple-notifications?appKey=${appKey.value}`);
 const playUrl = computed(() => `${base}/functions/v1/play-notifications?appKey=${appKey.value}&token=YOUR_PLAY_PUSH_TOKEN`);
 

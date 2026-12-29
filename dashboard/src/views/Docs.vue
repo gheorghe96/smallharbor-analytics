@@ -236,6 +236,7 @@ curl -X POST ${SDK}/entitlements \\
 
 const sections = [
   { id: "overview", label: "Overview" },
+  { id: "backend", label: "Set up your backend" },
   { id: "install", label: "1. Install" },
   { id: "init", label: "2. Initialise" },
   { id: "events", label: "3. Events & screens" },
@@ -315,6 +316,23 @@ const issues = [
         </div>
         <p>How it works: your app sends events to the <code>ingest</code> endpoint with a public <b>app key</b> (it can only write). The key identifies your project; users are anonymous UUIDs generated on the device. Money and entitlements are never trusted from the app: purchases are verified with Apple's signed transactions and the Google Play API, and kept current by store server notifications.</p>
         <p class="note">Availability: iOS and Android SDKs are used from the private repository today. The JS package <code>@smallharbor/analytics</code> includes <code>Store</code> from the next version after 0.3.1.</p>
+      </section>
+
+      <section id="backend">
+        <h2>Set up your backend (once)</h2>
+        <p>Smallharbor runs in <b>your own Supabase project</b>. Your data stays in your account and nothing here is billed by us. The free Supabase plan is enough to try it; it pauses a project after a week without traffic, so for a live app use a paid plan or keep it active.</p>
+        <ol>
+          <li>Create a project at supabase.com and note its <b>project ref</b> (the 20 letters in its URL).</li>
+          <li>Install the Supabase CLI and sign in: <code>supabase login</code>.</li>
+          <li>Run the installer. It applies the database migrations, deploys the five functions and creates your admin user:</li>
+        </ol>
+        <pre class="code">npx @smallharbor/cli init --project-ref YOUR_PROJECT_REF --email you@example.com</pre>
+        <ol start="4">
+          <li>Open the dashboard (<code>npx @smallharbor/cli dashboard</code> runs it on your machine), paste the project URL and anon key the installer printed, and sign in.</li>
+          <li>Add an app, copy its app key, and set the SDK <code>endpoint</code> to <code>https://YOUR_PROJECT_REF.supabase.co/functions/v1/ingest</code>.</li>
+        </ol>
+        <p><b>Updating:</b> <code>npx @smallharbor/cli update --project-ref YOUR_PROJECT_REF</code> applies new migrations and redeploys the functions. <code>status</code> shows what is installed. For Google Play validation run <code>npx @smallharbor/cli play --project-ref … --service-account key.json</code>, then follow the Setup checklist tab.</p>
+        <p class="hint">The hosted dashboard at smallharbor.app only stores your project URL and public key in your browser. If you would rather not trust a website with your session, use the local dashboard command.</p>
       </section>
 
       <section id="install"><h2>1. Install</h2><pre class="code">{{ pick(install) }}</pre></section>

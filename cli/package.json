@@ -1,0 +1,15 @@
+{
+  "name": "@smallharbor/cli",
+  "version": "0.1.0",
+  "description": "Install and update Smallharbor (analytics, subscriptions, entitlements) in your own Supabase project.",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "smallharbor": "bin/smallharbor.mjs" },
+  "files": ["bin", "lib", "backend", "dashboard", "README.md"],
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "bundle": "node scripts/bundle.mjs",
+    "prepack": "node scripts/bundle.mjs",
+    "test": "node --test test/cli.test.mjs"
+  }
+}

@@ -2,7 +2,7 @@
 import { ref, watch, onMounted, computed } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
-import { supabase } from "../supabase";
+import { supabase, SUPABASE_URL } from "../supabase";
 import KpiCard from "../components/KpiCard.vue";
 import { rpc, fmtTime, rel, short } from "../api";
 import { env } from "../env";
@@ -23,7 +23,7 @@ async function load() {
 onMounted(load);
 watch(env, load);
 
-const url = computed(() => `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/apple-notifications?appKey=${appKey.value}`);
+const url = computed(() => `${SUPABASE_URL}/functions/v1/apple-notifications?appKey=${appKey.value}`);
 async function copy() { await navigator.clipboard.writeText(url.value); ElMessage.success("Copied"); }
 
 const tag: Record<string, string> = { recorded: "success", updated: "success", duplicate: "info", no_change: "info", ignored: "info", rejected: "danger", error: "danger" };

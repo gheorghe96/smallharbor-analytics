@@ -244,6 +244,7 @@ const sections = [
   { id: "revenue", label: "5. Revenue events" },
   { id: "purchases", label: "6. Purchases (Store)" },
   { id: "credits", label: "Credits (wallet)" },
+  { id: "analysis", label: "Filters, alerts, sharing" },
   { id: "notifications", label: "7. Store notifications" },
   { id: "environments", label: "8. Debug vs Release" },
   { id: "dashboard", label: "9. Dashboard tour" },
@@ -270,15 +271,19 @@ const features = computed(() => [
 const dashTabs = [
   ["Overview", "Active users (DAU / WAU / MAU), new users, user activity and top events."],
   ["Events & screens", "Every event and screen with counts and trends; click one to see its properties."],
-  ["Funnels", "Pick steps (events) and see where users drop, e.g. paywall_viewed → purchase_started → purchase_completed. Templates included."],
-  ["Retention", "Retention curve and cohort table."],
+  ["Funnels", "Pick steps (events or screens) and see where users drop. Ordered or any-order, with a time window; split the funnel by platform, country, version and more. Templates included. CSV export."],
+  ["Conversion", "The paywall page: funnel from install to purchase, time from install to paywall and to purchase, where users went after the paywall without buying, what follows any event, and conversion by platform, country, version or install week."],
+  ["Retention", "Retention curve and cohorts by day or week. Count any event or one chosen event as coming back, on exactly day N or on any later day."],
   ["Users", "Search users (filter: paying only); open one to see their sessions, timeline and properties."],
   ["Live events", "Events as they arrive. Use it to verify an integration."],
-  ["Revenue", "Net revenue (approximate USD), refunds, ARPU, and revenue broken down by product, country, platform, period, currency or app version."],
-  ["Subscriptions", "Trial, active, expired and refunded subscriptions and MRR."],
+  ["Revenue", "Net revenue (approximate USD), refunds, ARPU, revenue per payer by first-payment month (LTV), and revenue broken down by product, country, platform, period, currency or app version."],
+  ["Subscriptions", "Trial, active, expired and refunded subscriptions, MRR with new and churned movement, renewal cohorts, and per-product refund rate and trial-to-paid."],
   ["Products & offerings", "Define entitlements, store products and the current offering. Changes apply to apps without an update."],
   ["Customers", "Look up a paying person by user id, your account id or a store transaction id: what they have access to right now and why, their subscriptions and purchases, linked accounts, and manual grants (give access for 7 days to forever without a purchase; never shortens real access, not counted as revenue). The app picks a grant up the next time it refreshes."],
   ["Store notifications", "Apple / Google server notifications received, and what they changed. Shows the URLs to configure."],
+  ["Credits", "Turn the wallet on, server keys, credits granted and spent per day, spend by reason, top spenders, balances, and how many users ran out and bought more."],
+  ["Alerts", "Rules that watch for silence, drops in users, revenue or paywall conversion, and refund spikes, plus a weekly summary. Feed here, optional webhook."],
+  ["Data health & sharing", "Last event, silent hours, app versions seen, the app's time zone, read-only share links, and notes that appear on charts."],
   ["Setup", "Your app key, endpoint, bundle id, and integration snippets with the key filled in."],
 ];
 
@@ -431,7 +436,7 @@ const live = useCredits();                     // React hook, follows purchases
 const pack = offering.packages.find((p) => p.consumable);
 const out = await Store.purchase(pack);       // out.grantedCredits, out.credits (creditsPending if the backend was unreachable)</pre>
         <p class="hint"><code>canAfford</code> is only for the interface. Charging happens on your backend with the server key, so a modified app cannot give itself credits.</p>
-        <h3>In the app (Swift, from the next tag)</h3>
+        <h3>In the app (Swift, 0.5.0)</h3>
         <pre class="code">let wallet = try await Store.credits()         // nil when the app has no credits; offline: last known balance
 wallet?.total; wallet?.subscription; wallet?.extra; wallet?.nextExpiry
 
@@ -444,7 +449,7 @@ switch try await Store.purchasePack(pack) {
 case .success(let granted, let balance, let creditsPending): ...        // creditsPending: paid, backend unreachable
 case .cancelled, .pending: ...
 }</pre>
-        <h3>In the app (Kotlin, from the next tag)</h3>
+        <h3>In the app (Kotlin, 0.5.0)</h3>
         <pre class="code">val wallet = Store.credits()                   // null when the app has no credits; offline: last known balance
 wallet?.total; wallet?.subscription; wallet?.extra; wallet?.nextExpiryMillis
 
@@ -457,7 +462,22 @@ when (val r = Store.purchasePack(activity, pack)) {
     is PackOutcome.Success -> r.granted; r.balance; r.creditsPending     // creditsPending: paid, backend unreachable
     PackOutcome.Cancelled, PackOutcome.Pending -> ...
 }</pre>
-        <p class="hint">Create a pack as a <i>consumable</i> product in App Store Connect and as a one-time product in Google Play. The Swift and Kotlin helpers ship with the next release tag (0.5.0).</p>
+        <p class="hint">Create a pack as a <i>consumable</i> product in App Store Connect and as a one-time product in Google Play.</p>
+      </section>
+
+      <section id="analysis">
+        <h2>Filters, segments, alerts and sharing</h2>
+        <h3>Filters and segments</h3>
+        <p>The <b>Filter</b> button above Overview, Events, Funnels, Conversion, Retention, Revenue and Subscriptions narrows every report on the page: platform, country, app version, OS version, locale, paying or free, signed in or anonymous, new users, and any user property you set with <code>setUserProperty</code>. <b>Save as segment</b> keeps a combination under a name; pick it again from <b>Segments</b>. The filter is remembered per app.</p>
+        <h3>Finding where users get stuck</h3>
+        <p>Open <b>Conversion</b>. Set the paywall event (default <code>paywall_shown</code>) and which events count as bought. The page shows how many new users reached the paywall and bought, how long that took, and the very next thing non-buyers did. Split by app version or country: a group that converts far below the rest points at the cause.</p>
+        <h3>Alerts</h3>
+        <p>Add rules under <b>Alerts</b>. They are checked hourly; each waits out its cool-down before firing again. Start with <i>No events received</i>: it tells you when tracking breaks after a release. Add a webhook to get messages in Slack, Discord, Zapier, Make, or as a phone push through an <code>https://ntfy.sh/your-topic</code> address. Webhooks must be public https addresses. There is no email.</p>
+        <h3>Sharing and notes</h3>
+        <p><b>Data health &amp; sharing</b> creates a link that shows totals and charts only, without logging in and without any user or event detail. It is shown once when created, and can be revoked. Notes (a release, a price change, a campaign) draw as dashed lines on the Overview and Revenue charts; new app versions are marked automatically. Days follow the app's time zone, set on the same page (default UTC).</p>
+        <h3>Export</h3>
+        <p>Funnels, retention, events, subscriptions, products and revenue cohorts have an <b>Export CSV</b> button.</p>
+        <p class="hint">Developers who installed with <code>npx @smallharbor/cli init</code> get these screens' database parts after upgrading to the CLI release that bundles migrations 0019–0021.</p>
       </section>
 
       <section id="notifications">

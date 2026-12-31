@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from "vue";
-import { rpc } from "../api";
+import { rpc, downloadCsv } from "../api";
 import { env } from "../env";
 
 const props = defineProps<{ id: string; days: number }>();
@@ -11,6 +11,23 @@ const windowHours = ref(168);
 const funnel = ref<any[]>([]);
 const options = ref<string[]>([]);
 const loading = ref(false);
+const dim = ref("");
+const split = ref<any[]>([]);
+async function loadSplit() {
+  split.value = dim.value && ordered.value && steps.value.length >= 2
+    ? await rpc("analytics_funnel_breakdown", { p_app: props.id, p_env: env.value, p_days: props.days, p_steps: steps.value, p_dim: dim.value, p_window_hours: windowHours.value })
+    : [];
+}
+const groups = computed(() => {
+  const by = new Map<string, any[]>();
+  for (const r of split.value) { if (!by.has(r.label)) by.set(r.label, []); by.get(r.label)!.push(r); }
+  return [...by.entries()].map(([label, rs]) => {
+    rs.sort((a, b) => a.step - b.step);
+    const f = Number(rs[0]?.users) || 0, l = Number(rs[rs.length - 1]?.users) || 0;
+    return { label, steps: rs.map((r) => Number(r.users)), first: f, rate: f ? Math.round((l / f) * 1000) / 10 : 0 };
+  }).sort((a, b) => b.first - a.first);
+});
+const exportCsv = () => downloadCsv("funnel", funnel.value.map((f) => ({ step: f.step, name: f.name, users: f.users })));
 
 const presets = [
   { name: "Paywall → purchase", steps: ["paywall_shown", "paywall_plan_selected", "purchase_started", "purchase"] },
@@ -30,10 +47,12 @@ async function load() {
   const a = { p_app: props.id, p_steps: steps.value, p_days: props.days, p_env: env.value };
   funnel.value = ordered.value ? await rpc("analytics_funnel_ordered", { ...a, p_window_hours: windowHours.value }) : await rpc("analytics_funnel", a);
   loading.value = false;
+  await loadSplit();
 }
 onMounted(() => { loadOptions(); load(); });
 watch([() => props.days, env, ordered, windowHours, steps], load, { deep: true });
 watch(env, loadOptions);
+watch(dim, loadSplit);
 
 const first = computed(() => Number(funnel.value[0]?.users) || 0);
 const rows = computed(() => funnel.value.map((f, i) => {
@@ -74,6 +93,12 @@ const hues = ["#5b6cff", "#6f7dff", "#16b394", "#f5a524", "#ef5b7b", "#9b6bff"];
       <div class="card-head">
         <span class="grow">Conversion funnel</span>
         <span v-if="overall != null" class="overall">{{ overall }}% overall conversion</span>
+        <el-select v-model="dim" clearable placeholder="Split by…" size="small" style="width: 150px" :disabled="!ordered">
+          <el-option value="platform" label="Platform" /><el-option value="country" label="Country" /><el-option value="app_version" label="App version" />
+          <el-option value="os_version" label="OS version" /><el-option value="device_model" label="Device" /><el-option value="locale" label="Locale" />
+          <el-option value="cohort_week" label="Install week" /><el-option value="paying" label="Paying / free" />
+        </el-select>
+        <el-button size="small" :disabled="!funnel.length" @click="exportCsv">Export CSV</el-button>
       </div>
     </template>
     <el-empty v-if="steps.length < 2" description="Add at least two steps" :image-size="64" />
@@ -94,6 +119,11 @@ const hues = ["#5b6cff", "#6f7dff", "#16b394", "#f5a524", "#ef5b7b", "#9b6bff"];
     <div v-if="worst && worst.lost > 0" class="insight">
       <b>Biggest drop:</b> {{ worst.fromPrev }}% continue from the previous step to <code>{{ worst.name }}</code>, {{ worst.lost }} users leave there.
     </div>
+    <el-table v-if="groups.length" :data="groups" size="small" style="margin-top: 20px">
+      <el-table-column prop="label" :label="dim" min-width="120" />
+      <el-table-column v-for="(st, i) in steps" :key="st" :label="st" min-width="100"><template #default="{ row }">{{ row.steps[i] ?? 0 }}</template></el-table-column>
+      <el-table-column label="First → last" width="110"><template #default="{ row }"><b>{{ row.rate }}%</b></template></el-table-column>
+    </el-table>
     <p class="hint">Steps can be event or screen names. “In order” counts a user at step N only if they did every earlier step first, within the chosen time of step 1.</p>
   </el-card>
 </template>

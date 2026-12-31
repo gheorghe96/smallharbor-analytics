@@ -5,6 +5,9 @@ import KpiCard from "../components/KpiCard.vue";
 import { rpc, pct, sum, halves, change, compact } from "../api";
 import { xAxis, yAxis, gradient, PALETTE } from "../theme";
 import { env } from "../env";
+import { supabase } from "../supabase";
+import { marks, loadMarks, markLine } from "../marks";
+import { rel } from "../api";
 
 const props = defineProps<{ id: string; days: number }>();
 const summary = ref<any>(null);
@@ -14,6 +17,17 @@ const topEvents = ref<any[]>([]);
 const dim = ref("platform");
 const breakdown = ref<any[]>([]);
 const metric = ref<"active" | "new">("active");
+const health = ref<any>(null);
+const unseen = ref(0);
+const emit = defineEmits<{ (e: "goto", tab: string): void }>();
+async function loadStatus() {
+  const [h, a] = await Promise.all([
+    supabase.rpc("analytics_sdk_health", { p_app: props.id, p_env: env.value }),
+    supabase.from("analytics_alert_events").select("id", { count: "exact", head: true }).eq("app_id", props.id).eq("seen", false),
+  ]);
+  health.value = h.data; unseen.value = a.count ?? 0;
+}
+const silent = computed(() => health.value && (!health.value.last_event_at || Date.now() - new Date(health.value.last_event_at).getTime() > 6 * 3600 * 1000));
 
 async function load() {
   const a = { p_app: props.id, p_env: env.value };
@@ -25,6 +39,7 @@ async function load() {
   ]);
   summary.value = s[0]; daily.value = d; sticky.value = st; topEvents.value = te.slice(0, 8);
   await loadBreakdown();
+  loadStatus(); loadMarks(props.id, env.value);
 }
 async function loadBreakdown() {
   breakdown.value = await rpc("analytics_user_breakdown", { p_app: props.id, p_env: env.value, p_dim: dim.value, p_days: props.days });
@@ -50,11 +65,12 @@ const chartOption = computed(() => {
       series: [{ name: "New users", type: "bar", barMaxWidth: 22, itemStyle: { borderRadius: [5, 5, 0, 0], color: PALETTE[0] }, data: cur.value.map((d) => d.new_users) }],
     };
   }
+  void marks.value;
   return {
     tooltip: { trigger: "axis" }, legend: { right: 0, data: ["DAU", "WAU", "MAU"] },
     grid: { left: 36, right: 8, top: 32, bottom: 24 }, xAxis: xAxis(labels), yAxis: yAxis(),
     series: [
-      { name: "MAU", type: "line", smooth: true, symbol: "none", lineStyle: { width: 2 }, data: sticky.value.map((d) => d.mau) },
+      { name: "MAU", type: "line", smooth: true, symbol: "none", lineStyle: { width: 2 }, markLine: markLine(labels), data: sticky.value.map((d) => d.mau) },
       { name: "WAU", type: "line", smooth: true, symbol: "none", lineStyle: { width: 2 }, data: sticky.value.map((d) => d.wau) },
       { name: "DAU", type: "line", smooth: true, symbol: "none", lineStyle: { width: 2.5 }, areaStyle: { color: gradient(PALETTE[0]) }, data: sticky.value.map((d) => d.dau) },
     ],
@@ -63,6 +79,10 @@ const chartOption = computed(() => {
 </script>
 
 <template>
+  <div v-if="silent" class="banner bad" @click="emit('goto', 'data')">
+    <b>No events for a while.</b> {{ health.last_event_at ? `The last one arrived ${rel(health.last_event_at)}.` : "Nothing has arrived yet." }} Check that the SDK is still sending. <u>Open data health</u>
+  </div>
+  <div v-if="unseen" class="banner warn" @click="emit('goto', 'alerts')"><b>{{ unseen }} new alert{{ unseen > 1 ? "s" : "" }}.</b> <u>Open alerts</u></div>
   <div v-if="summary" class="kpis">
     <KpiCard label="Total users" :value="compact(summary.total_users)" :sub="`${summary.new_today} new today`" />
     <KpiCard label="New users" :value="newUsers" :delta="change(newUsers, sum(prev, 'new_users'))" :spark="cur.map((d) => Number(d.new_users))" :sub="`last ${days} days`" />
@@ -116,3 +136,9 @@ const chartOption = computed(() => {
     </el-card>
   </div>
 </template>
+
+<style scoped>
+.banner { padding: 11px 14px; border-radius: 12px; margin-bottom: 12px; font-size: 13.5px; cursor: pointer; }
+.banner.bad { background: rgba(239, 91, 123, .12); color: #c0304f; }
+.banner.warn { background: rgba(245, 165, 36, .14); color: #9a6200; }
+</style>

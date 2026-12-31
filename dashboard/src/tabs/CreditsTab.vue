@@ -13,12 +13,16 @@ const loading = ref(true);
 const enabled = ref(false);
 const keys = ref<any[]>([]);
 const stats = ref<any>(null);
+const ins = ref<any>(null);
 const fail = (e: any) => { ElMessage.error(e?.message ?? "Something went wrong"); return false; };
 
 async function loadStats() {
   const { data, error } = await supabase.rpc("analytics_credit_stats", { p_app: props.id, p_days: props.days });
   if (error) console.error(error.message);
   stats.value = data ?? null;
+  const r = await supabase.rpc("analytics_credit_insights", { p_app: props.id, p_days: props.days });
+  if (r.error) console.error(r.error.message);
+  ins.value = r.data ?? null;
 }
 async function load() {
   const [a, k] = await Promise.all([
@@ -138,6 +142,12 @@ curl -s ${base}/credits-refund -H "Authorization: Bearer $KEY" \\
           <KpiCard label="Written off" :value="compact(sumOf('lost'))" sub="expired or refunded away" accent="#ef5b7b" />
           <KpiCard label="Outstanding now" :value="compact(Number(stats.outstanding))" sub="usable credits held by users" accent="#f5a524" />
           <KpiCard label="Wallets" :value="stats.wallets" :sub="`${stats.empty} empty`" />
+        </div>
+        <div v-if="ins" class="kpis">
+          <KpiCard label="Median balance" :value="Math.round(Number(ins.median_balance))" :sub="`average ${ins.avg_balance} · top 10% hold ${Math.round(Number(ins.p90_balance))}+`" />
+          <KpiCard label="Running low" :value="ins.low_balance_users" accent="#f5a524" sub="wallets with 1–10 credits left" />
+          <KpiCard label="Ran out" :value="ins.denied_owners" accent="#ef5b7b" bad-up :sub="`${ins.denials} refused spends in ${days} days`" />
+          <KpiCard label="Bought more after" :value="ins.recovered_owners" accent="#16b394" :sub="ins.denied_owners ? `${Math.round((Number(ins.recovered_owners) / Number(ins.denied_owners)) * 100)}% of those who ran out got credits within 7 days` : 'nobody ran out yet'" />
         </div>
         <el-card style="margin-bottom: 16px"><template #header>Credits per day</template><Chart :option="chartOption" :height="280" /></el-card>
         <div class="grid2">

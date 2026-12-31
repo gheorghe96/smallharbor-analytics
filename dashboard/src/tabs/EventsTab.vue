@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from "vue";
 import Chart from "../components/Chart.vue";
-import { rpc, compact } from "../api";
+import { rpc, compact, downloadCsv } from "../api";
+import { supabase } from "../supabase";
 import { xAxis, yAxis, PALETTE } from "../theme";
 import { env } from "../env";
 
@@ -14,6 +15,18 @@ const keys = ref<any[]>([]);
 const key = ref("");
 const breakdown = ref<any[]>([]);
 const q = ref("");
+const defs = ref<Record<string, any>>({});
+const showHidden = ref(false);
+async function loadDefs() {
+  const { data } = await supabase.from("analytics_event_defs").select("*").eq("app_id", props.id);
+  defs.value = Object.fromEntries((data ?? []).map((d: any) => [d.name, d]));
+}
+async function setDef(name: string, patch: Record<string, unknown>) {
+  const next = { app_id: props.id, name, label: defs.value[name]?.label ?? null, is_key: defs.value[name]?.is_key ?? false, hidden: defs.value[name]?.hidden ?? false, ...patch };
+  const { error } = await supabase.from("analytics_event_defs").upsert(next);
+  if (!error) defs.value = { ...defs.value, [name]: next };
+}
+const nameOf = (n: string) => defs.value[n]?.label || n;
 
 async function load() {
   const a = { p_app: props.id, p_env: env.value, p_days: props.days };
@@ -32,12 +45,14 @@ async function loadBreakdown() {
     ? await rpc("analytics_event_breakdown", { p_app: props.id, p_env: env.value, p_days: props.days, p_name: selected.value, p_key: key.value })
     : [];
 }
-onMounted(load);
+onMounted(() => { load(); loadDefs(); });
 watch([() => props.days, env], load);
 watch(key, loadBreakdown);
 
 const f = (s: string) => (r: any) => !q.value || String(r[s]).toLowerCase().includes(q.value.toLowerCase());
-const evShown = computed(() => events.value.filter(f("name")));
+const evShown = computed(() => events.value.filter(f("name")).filter((e) => showHidden.value || !defs.value[e.name]?.hidden)
+  .sort((a, b) => Number(!!defs.value[b.name]?.is_key) - Number(!!defs.value[a.name]?.is_key)));
+const hiddenCount = computed(() => events.value.filter((e) => defs.value[e.name]?.hidden).length);
 const scShown = computed(() => screens.value.filter(f("screen")));
 const maxE = computed(() => Math.max(...events.value.map((e) => Number(e.total)), 1));
 const maxS = computed(() => Math.max(...screens.value.map((e) => Number(e.views)), 1));
@@ -76,14 +91,20 @@ const trendOption = computed(() => ({
     <p v-else-if="!keys.length" class="hint">This event has no properties.</p>
   </el-card>
 
-  <div style="margin-bottom: 12px"><el-input v-model="q" placeholder="Search events and screens" clearable style="max-width: 320px" /></div>
+  <div style="margin-bottom: 12px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap">
+    <el-input v-model="q" placeholder="Search events and screens" clearable style="max-width: 320px" />
+    <el-checkbox v-if="hiddenCount" v-model="showHidden">Show {{ hiddenCount }} hidden</el-checkbox>
+    <span style="flex: 1" /><el-button :disabled="!events.length" @click="downloadCsv('events', events)">Export events CSV</el-button>
+  </div>
   <div class="grid2">
     <el-card>
       <template #header><div class="card-head"><span class="grow">Events</span><span class="muted" style="font-size: 12px">click to explore</span></div></template>
       <div class="barlist" style="max-height: 520px; overflow: auto">
-        <div v-for="e in evShown" :key="e.name" class="row click" @click="pick(e.name)">
+        <div v-for="e in evShown" :key="e.name" class="row click" :style="{ opacity: defs[e.name]?.hidden ? .5 : 1 }" @click="pick(e.name)">
           <div class="fill" :style="{ width: (Number(e.total) / maxE) * 100 + '%' }" />
-          <span class="t">{{ e.name }}</span><span class="n">{{ compact(Number(e.total)) }} · {{ e.users }} users</span>
+          <span class="t"><span class="star" :class="{ on: defs[e.name]?.is_key }" title="Mark as a key event" @click.stop="setDef(e.name, { is_key: !defs[e.name]?.is_key })">★</span>{{ nameOf(e.name) }}<span v-if="defs[e.name]?.label" class="muted"> · {{ e.name }}</span></span>
+          <span class="n">{{ compact(Number(e.total)) }} · {{ e.users }} users
+            <span class="hide" :title="defs[e.name]?.hidden ? 'Show again' : 'Hide from this list'" @click.stop="setDef(e.name, { hidden: !defs[e.name]?.hidden })">{{ defs[e.name]?.hidden ? "show" : "hide" }}</span></span>
         </div>
         <div v-if="!evShown.length" class="muted" style="padding: 24px 0; text-align: center">No events</div>
       </div>
@@ -100,3 +121,11 @@ const trendOption = computed(() => ({
     </el-card>
   </div>
 </template>
+
+<style scoped>
+.star { color: var(--sh-muted); opacity: .35; margin-right: 6px; cursor: pointer; }
+.star.on { color: #f5a524; opacity: 1; }
+.star:hover { opacity: 1; }
+.hide { margin-left: 8px; font-size: 11px; color: var(--sh-muted); opacity: 0; cursor: pointer; }
+.row:hover .hide { opacity: 1; }
+</style>

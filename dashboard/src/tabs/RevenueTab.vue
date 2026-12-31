@@ -4,9 +4,10 @@ import Chart from "../components/Chart.vue";
 import KpiCard from "../components/KpiCard.vue";
 import { useRouter } from "vue-router";
 import { supabase } from "../supabase";
-import { rpc, money, fmtTime, short, kindTag, sum, halves, change } from "../api";
+import { rpc, money, fmtTime, short, kindTag, sum, halves, change, downloadCsv } from "../api";
 import { xAxis, yAxis, gradient, PALETTE } from "../theme";
 import { env } from "../env";
+import { marks, loadMarks, markLine } from "../marks";
 
 const props = defineProps<{ id: string; days: number }>();
 const router = useRouter();
@@ -15,6 +16,8 @@ const daily = ref<any[]>([]);
 const dim = ref("product");
 const by = ref<any[]>([]);
 const recent = ref<any[]>([]);
+const ltv = ref<any[]>([]);
+const mcols = ["m0", "m1", "m2", "m3", "m4", "m5"];
 
 async function load() {
   const a = { p_app: props.id, p_env: env.value };
@@ -22,7 +25,8 @@ async function load() {
     rpc("analytics_revenue_summary", { ...a, p_days: props.days }),
     rpc("analytics_revenue_daily", { ...a, p_days: props.days * 2 }), // 2× for the previous-period comparison
   ]);
-  s.value = sm[0]; daily.value = d;
+  s.value = sm[0]; daily.value = d; loadMarks(props.id, env.value);
+  ltv.value = await rpc("analytics_revenue_cohorts", { ...a, p_months: 6 });
   await loadBy();
   recent.value = (await supabase.from("analytics_purchases").select("*").eq("app_id", props.id).eq("environment", env.value)
     .order("created_at", { ascending: false }).limit(50)).data ?? [];
@@ -42,12 +46,13 @@ const conv = computed(() => (s.value && s.value.total_users > 0 ? Math.round((s.
 const maxBy = computed(() => Math.max(...by.value.map((b) => Number(b.revenue_usd)), 1));
 
 const chartOption = computed(() => ({
+  _m: marks.value.length,
   tooltip: { trigger: "axis" }, legend: { right: 0, data: ["Revenue (USD)", "New payers", "Trials"] },
   grid: { left: 44, right: 36, top: 32, bottom: 24 },
   xAxis: xAxis(cur.value.map((d) => d.day.slice(5))),
   yAxis: [yAxis({ minInterval: undefined, axisLabel: { color: "#8a94a6", fontSize: 11, formatter: "${value}" } }), yAxis({ splitLine: { show: false } })],
   series: [
-    { name: "Revenue (USD)", type: "bar", barMaxWidth: 24, itemStyle: { borderRadius: [5, 5, 0, 0], color: gradient(PALETTE[0], 1) }, data: cur.value.map((d) => Number(d.revenue_usd)) },
+    { name: "Revenue (USD)", type: "bar", barMaxWidth: 24, markLine: markLine(cur.value.map((d) => d.day.slice(5))), itemStyle: { borderRadius: [5, 5, 0, 0], color: gradient(PALETTE[0], 1) }, data: cur.value.map((d) => Number(d.revenue_usd)) },
     { name: "New payers", type: "line", yAxisIndex: 1, symbol: "circle", symbolSize: 5, data: cur.value.map((d) => d.new_payers) },
     { name: "Trials", type: "line", yAxisIndex: 1, symbol: "none", lineStyle: { type: "dashed" }, data: cur.value.map((d) => d.trials) },
   ],
@@ -112,6 +117,16 @@ const chartOption = computed(() => ({
       </el-table>
     </el-card>
   </div>
+  <el-card style="margin-top: 16px">
+    <template #header><div class="card-head"><span class="grow">Revenue per payer by first-payment month</span>
+      <el-button size="small" :disabled="!ltv.length" @click="downloadCsv('revenue-cohorts', ltv)">Export CSV</el-button></div></template>
+    <el-table :data="ltv" size="small" empty-text="No payers yet">
+      <el-table-column label="First paid" width="110"><template #default="{ row }">{{ row.cohort_month.slice(0, 7) }}</template></el-table-column>
+      <el-table-column prop="payers" label="Payers" width="90" />
+      <el-table-column v-for="(m, i) in mcols" :key="m" :label="i === 0 ? 'Month 0' : `+${i} mo`" min-width="86"><template #default="{ row }">{{ money(row[m]) }}</template></el-table-column>
+    </el-table>
+    <p class="hint">Average cumulative revenue of one payer, net of refunds, from the month they first paid. The curve flattening shows what a payer is worth over time (LTV).</p>
+  </el-card>
   <p class="hint">USD values are approximate (fixed exchange rates stored in <code>analytics_fx</code>). Purchases from the SDK and from store notifications are de-duplicated by transaction id.</p>
 </template>
 

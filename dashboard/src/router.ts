@@ -8,6 +8,7 @@ export const router = createRouter({
     { path: "/connect", component: () => import("./views/Connect.vue") },
     { path: "/login", component: () => import("./views/Login.vue") },
     { path: "/", component: () => import("./views/Apps.vue") },
+    { path: "/share/:token", component: () => import("./views/Share.vue"), props: true },
     { path: "/docs", component: () => import("./views/Docs.vue") },
     { path: "/apps/:id", component: () => import("./views/AppDetail.vue"), props: true },
     { path: "/:pathMatch(.*)*", redirect: "/" },
@@ -16,7 +17,7 @@ export const router = createRouter({
 });
 
 router.beforeEach(async (to) => {
-  if (to.path === "/connect") return;
+  if (to.path === "/connect" || to.path.startsWith("/share/")) return; // shared pages are public
   if (!CONNECTED) return { path: "/connect" };
   const { data } = await supabase.auth.getSession();
   if (!data.session && to.path !== "/login") return "/login";

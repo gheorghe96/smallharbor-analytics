@@ -3,9 +3,13 @@ declare const require: any;
 
 import { _identity, _log, _storeContext, identify, reset, track } from "./core";
 import { StoreEngine } from "./store-core";
+import { buildSubscriptions } from "./plans";
+import type { Subscriptions } from "./plans";
 import type { IapAdapter, Offering, Outcome, Entitlements, Credits, PurchaseFailure, StoreProduct, StorePurchase } from "./store-core";
 
 export { StoreError } from "./store-core";
+export { buildSubscriptions } from "./plans";
+export type { Plan, PlanPeriod, Subscriptions } from "./plans";
 export type { Entitlements, EntitlementInfo, Credits, Offering, Outcome, Package, PackageKind, StoreErrorCode, StoreProduct } from "./store-core";
 
 // Metro only resolves require("literal") calls that sit directly inside a try block (optional dependencies).
@@ -100,6 +104,12 @@ export const Store = {
   start: (): Promise<void> => engine.start(),
   /** The current offering with live store prices, or null if none is set current in the dashboard. */
   offerings: (): Promise<Offering | null> => engine.offerings(),
+  /**
+   * Everything a paywall needs, already processed: the plans of the current offering with localised prices, price per
+   * month, savings against the dearest plan, a best-value flag, and which plan the user owns (with expiry, renewal and
+   * trial state). Call `Store.purchase(plan.package)` to buy one. Empty `plans` when no offering is current.
+   */
+  subscriptions: async (): Promise<Subscriptions> => buildSubscriptions(await engine.offerings(), engine.entitlements()),
   /** Starts a purchase. Resolves `success` only when the package's entitlement is really active. */
   purchase: (pkg: Offering["packages"][number]): Promise<Outcome> => engine.purchase(pkg),
   /** Re-syncs with the store and re-validates what the user owns (new phone, reinstall). */

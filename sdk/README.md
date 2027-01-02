@@ -58,6 +58,16 @@ const result = await Store.purchase(offering!.packages[0]);   // { status: "succ
 const isPro = useEntitlement("pro");                          // React hook
 ```
 
+Paywall data, already processed (0.6.0): `useSubscriptions()` (or `await Store.subscriptions()` outside React) returns
+`{ plans, current, best, active }` plus `loading`, `error`, `busy`, `reload`, `purchase(plan)` and `restore()`. Each plan has the
+localised `displayPrice`, `perMonthDisplay`, `savingsPercent`, `bestValue`, and what the user owns (`owned`, `expiresAt`,
+`willRenew`, `isTrial`). It follows purchases, renewals and reconnects by itself.
+
+```tsx
+const { plans, loading, busy, purchase } = useSubscriptions();
+plans.map((p) => <Button key={p.id} title={`${p.title} ${p.displayPrice}${p.bestValue ? " ★" : ""}`} disabled={busy || p.owned} onPress={() => purchase(p)} />);
+```
+
 ## Options
 
 | Option | Default | Notes |

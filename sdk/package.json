@@ -1,6 +1,6 @@
 {
   "name": "@smallharbor/analytics",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Lightweight first-party analytics for React Native and Expo: anonymous user ID, sessions, screens and custom events.",
   "license": "MIT",
   "main": "./dist/index.js",
@@ -23,7 +23,7 @@
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node test/smoke.mjs && node test/store.mjs && node test/credits.mjs",
+    "test": "npm run build && node test/smoke.mjs && node test/store.mjs && node test/credits.mjs && node test/plans.mjs",
     "prepublishOnly": "npm run typecheck && npm run build"
   },
   "keywords": [

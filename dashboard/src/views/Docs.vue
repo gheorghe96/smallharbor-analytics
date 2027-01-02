@@ -159,7 +159,7 @@ Store.start(this)                    // connects to Play Billing, validates purc
 };
 
 const storePaywall: Code = {
-  rn: `import { Store, useEntitlement, StoreError } from "@smallharbor/analytics";
+  rn: `import { Store, useEntitlement, useSubscriptions, StoreError } from "@smallharbor/analytics";
 
 const isPro = useEntitlement("pro");                 // hook: instant, offline-safe, updates on renewals/expiry
 const offering = await Store.offerings();            // current offering with live store prices, or null
@@ -170,7 +170,13 @@ try {
   // r.status: "success" (entitlement really active) | "cancelled" | "pending" (Ask to Buy)
 } catch (e) {
   if (e instanceof StoreError) console.log(e.code);  // not_active, rejected, network, billing_unavailable, ...
-}`,
+}
+
+// Or let the SDK do the processing: one hook, paywall-ready plans.
+const { plans, current, best, loading, error, busy, purchase, restore } = useSubscriptions();
+// plans[i]: title, displayPrice, perMonthDisplay, savingsPercent, bestValue, owned, expiresAt, willRenew, isTrial, credits
+// current: the plan the user owns (or null). purchase(plan) and restore() update everything by themselves.
+// Without React: const { plans, current } = await Store.subscriptions();`,
   ios: `@State private var isPro = Store.isEntitled("pro")      // instant, offline-safe
 @State private var offering: Store.Offering?
 

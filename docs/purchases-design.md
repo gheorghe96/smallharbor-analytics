@@ -131,7 +131,7 @@ Behaviour:
 - Cache: entitlements plus `cacheUntil` (soonest expiry, at most 7 days) in UserDefaults for now; moving it to the Keychain is a follow-up. Offline, trust the cache until `cacheUntil`; after that, StoreKit's own verified entitlements keep a paying
   user unlocked for at most a day.
 
-Kotlin and JS mirror the same calls (`Store.offerings()`, `Store.purchase(pkg)`, `Store.isEntitled("pro")`, ...).
+Kotlin and JS mirror the same calls (`Store.offerings()`, `Store.purchase(pkg)`, `Store.isEntitled("pro")`, ...). JS also has `Store.subscriptions()` / `useSubscriptions()`, which return the offering already processed into plans (per-month price, savings, best value, owned state).
 
 ## 7. Dashboard
 

@@ -11,7 +11,6 @@ const emit = defineEmits<{ (e: "goto", tab: string): void }>();
 
 const loading = ref(true);
 const enabled = ref(false);
-const keys = ref<any[]>([]);
 const stats = ref<any>(null);
 const ins = ref<any>(null);
 const fail = (e: any) => { ElMessage.error(e?.message ?? "Something went wrong"); return false; };
@@ -25,12 +24,8 @@ async function loadStats() {
   ins.value = r.data ?? null;
 }
 async function load() {
-  const [a, k] = await Promise.all([
-    supabase.from("analytics_apps").select("credits_enabled").eq("id", props.id).single(),
-    supabase.from("analytics_server_keys").select("id,prefix,created_at,revoked_at").eq("app_id", props.id).order("created_at", { ascending: false }),
-  ]);
+  const a = await supabase.from("analytics_apps").select("credits_enabled").eq("id", props.id).single();
   enabled.value = !!a.data?.credits_enabled;
-  keys.value = k.data ?? [];
   if (enabled.value) await loadStats();
   loading.value = false;
 }
@@ -46,28 +41,8 @@ async function setEnabled(v: boolean) {
   const { error } = await supabase.from("analytics_apps").update({ credits_enabled: v }).eq("id", props.id);
   if (error) return fail(error);
   enabled.value = v;
-  if (v) { ElMessage.success("Credits are on. Next: give products credits, then create a server key."); await loadStats(); }
+  if (v) { ElMessage.success("Credits are on. Next: give your products credits."); await loadStats(); }
 }
-
-// ---- server keys --------------------------------------------------------------------------------
-const newKey = ref("");
-const keyDlg = ref(false);
-async function createKey() {
-  const { data, error } = await supabase.rpc("analytics_create_server_key", { p_app: props.id });
-  if (error) return fail(error);
-  newKey.value = data as string; keyDlg.value = true;
-  await load();
-}
-async function revoke(k: any) {
-  try {
-    await ElMessageBox.confirm(`Revoke the key starting ${k.prefix}…? Any backend using it stops being able to spend credits immediately.`, "Revoke server key", { type: "warning", confirmButtonText: "Revoke" });
-  } catch { return; }
-  const { error } = await supabase.rpc("analytics_revoke_server_key", { p_id: k.id });
-  if (error) return fail(error);
-  await load();
-}
-async function copy(t: string) { await navigator.clipboard.writeText(t); ElMessage.success("Copied"); }
-const liveKeys = computed(() => keys.value.filter((k) => !k.revoked_at).length);
 
 // ---- usage --------------------------------------------------------------------------------------
 const daily = computed(() => stats.value?.daily ?? []);
@@ -121,19 +96,6 @@ curl -s ${base}/credits-refund -H "Authorization: Bearer $KEY" \\
     </el-card>
 
     <template v-if="enabled">
-      <el-card style="margin-bottom: 16px">
-        <template #header>
-          <div class="row"><b>Server keys</b><span class="muted small">Your backend uses a key to spend credits. Never put it in the app.</span><div class="spacer" />
-            <el-button size="small" type="primary" @click="createKey">Create server key</el-button></div>
-        </template>
-        <el-table :data="keys" size="small" empty-text="No server keys yet. Create one to let your backend spend credits.">
-          <el-table-column label="Key" min-width="160"><template #default="{ row }"><code>{{ row.prefix }}…</code></template></el-table-column>
-          <el-table-column label="Created" width="190"><template #default="{ row }">{{ fmtTime(row.created_at) }}</template></el-table-column>
-          <el-table-column label="Status" width="110"><template #default="{ row }"><el-tag :type="row.revoked_at ? 'info' : 'success'" size="small">{{ row.revoked_at ? "revoked" : "active" }}</el-tag></template></el-table-column>
-          <el-table-column width="100" align="right"><template #default="{ row }"><el-button v-if="!row.revoked_at" size="small" text type="danger" @click="revoke(row)">Revoke</el-button></template></el-table-column>
-        </el-table>
-        <p v-if="!liveKeys" class="muted small" style="margin-bottom: 0">Without an active key nothing can spend credits. Credits can still be granted by purchases.</p>
-      </el-card>
 
       <template v-if="stats">
         <div class="kpis">
@@ -176,11 +138,6 @@ curl -s ${base}/credits-refund -H "Authorization: Bearer $KEY" \\
       </el-card>
     </template>
 
-    <el-dialog v-model="keyDlg" title="Your server key" width="560px">
-      <p style="margin-top: 0">Copy it now. It is shown once and cannot be recovered; if you lose it, create a new one and revoke this one.</p>
-      <div class="keybox"><code>{{ newKey }}</code></div>
-      <template #footer><el-button @click="copy(newKey)">Copy</el-button><el-button type="primary" @click="keyDlg = false; newKey = ''">Done</el-button></template>
-    </el-dialog>
   </div>
 </template>
 

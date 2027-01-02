@@ -287,7 +287,7 @@ const dashTabs = [
   ["Products & offerings", "Define entitlements, store products and the current offering. Changes apply to apps without an update."],
   ["Customers", "Look up a paying person by user id, your account id or a store transaction id: what they have access to right now and why, their subscriptions and purchases, linked accounts, and manual grants (give access for 7 days to forever without a purchase; never shortens real access, not counted as revenue). The app picks a grant up the next time it refreshes."],
   ["Store notifications", "Apple / Google server notifications received, and what they changed. Shows the URLs to configure."],
-  ["Credits", "Turn the wallet on, server keys, credits granted and spent per day, spend by reason, top spenders, balances, and how many users ran out and bought more."],
+  ["Credits", "Turn the wallet on, credits granted and spent per day, spend by reason, top spenders, balances, and how many users ran out and bought more."],
   ["Alerts", "Rules that watch for silence, drops in users, revenue or paywall conversion, and refund spikes, plus a weekly summary. Feed here, optional webhook."],
   ["Data health & sharing", "Last event, silent hours, app versions seen, the app's time zone, read-only share links, and notes that appear on charts."],
   ["Setup", "Your app key, endpoint, bundle id, and integration snippets with the key filled in."],
@@ -414,7 +414,7 @@ const issues = [
         <h2>Credits (wallet), optional</h2>
         <p>For apps where each request costs credits (image or video generation, for example). Every user has a wallet. <b>Subscription credits</b> are added on every paid period and last while the subscription is active; <b>extra credits</b> come from one-time packs and never expire; <b>bonus credits</b> are gifts you add in the dashboard. Credits are spent in that order. Apps can use subscriptions only, subscriptions plus credits, or credits only.</p>
         <ol>
-          <li>Dashboard → <b>Credits</b>: turn the wallet on and create a <b>server key</b> (secret, shown once).</li>
+          <li>Dashboard → <b>Credits</b>: turn the wallet on.</li>
           <li><b>Products &amp; offerings</b>: set <i>credits per paid period</i> on subscriptions, and add credit packs (type <i>Credit pack</i>, created as a consumable in App Store Connect or a managed product in Google Play).</li>
           <li>Your backend checks and spends before doing the work. Spending must happen on your server: the app key is public, so an app alone cannot be trusted to charge itself.</li>
         </ol>
